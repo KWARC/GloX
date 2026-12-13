@@ -182,12 +182,25 @@ function ModuleDescriptionsPage() {
 
   return (
     <Stack p="md" gap="lg" maw={1200} mx="auto" w="100%">
-      <Box>
-        <Title order={2}>Module descriptions</Title>
-        <Text size="sm" c="dimmed" mt={4}>
-          Search the catalog or browse modules with curation in progress.
-        </Text>
-      </Box>
+      <Group justify="space-between" align="flex-start" wrap="nowrap">
+        <Box>
+          <Title order={2}>Module descriptions</Title>
+          <Text size="sm" c="dimmed" mt={4}>
+            Search the catalog or browse modules with curation in progress.
+          </Text>
+        </Box>
+        {canExportTex && (
+          <Button
+            variant="light"
+            size="compact-sm"
+            leftSection={<Download size={14} />}
+            loading={heoExportMutation.isPending}
+            onClick={() => heoExportMutation.mutate()}
+          >
+            Download HEO RDF
+          </Button>
+        )}
+      </Group>
 
       <Stack gap="sm">
         <Title order={4}>Catalog search</Title>
@@ -298,17 +311,6 @@ function ModuleDescriptionsPage() {
                 onClick={() => exportAllMutation.mutate(statusFilter)}
               >
                 {bulkTexExportButtonLabel(statusFilter)}
-              </Button>
-            )}
-            {canExportTex && (
-              <Button
-                variant="light"
-                size="compact-sm"
-                leftSection={<Download size={14} />}
-                loading={heoExportMutation.isPending}
-                onClick={() => heoExportMutation.mutate()}
-              >
-                Download HEO RDF
               </Button>
             )}
             <Switch
