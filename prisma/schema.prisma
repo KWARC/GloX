@@ -17,6 +17,7 @@ enum UserRole {
   ADMIN
   CURATOR
   EXTRACTOR
+  PENDING
 }
 
 enum DocumentStatus {
@@ -45,7 +46,7 @@ model User {
   email         String   @unique
   passwordHash  String?
   emailVerified Boolean  @default(false)
-  role          UserRole @default(EXTRACTOR)
+  role          UserRole @default(PENDING)
 
   createdAt              DateTime              @default(now())
   documents              Document[]

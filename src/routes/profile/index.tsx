@@ -143,6 +143,7 @@ function RouteComponent() {
     { value: "ADMIN", label: "ADMIN" },
     { value: "CURATOR", label: "CURATOR" },
     { value: "EXTRACTOR", label: "EXTRACTOR" },
+    { value: "PENDING", label: "PENDING (no access)" },
   ] satisfies Array<{ value: UserRoleValue; label: string }>;
 
   const handleRoleSelection = (

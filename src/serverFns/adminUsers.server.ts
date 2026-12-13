@@ -2,7 +2,7 @@ import prisma from "@/lib/prisma";
 import { requireUserId } from "@/server/auth/requireUser";
 import { createServerFn } from "@tanstack/react-start";
 
-export type UserRoleValue = "ADMIN" | "CURATOR" | "EXTRACTOR";
+export type UserRoleValue = "ADMIN" | "CURATOR" | "EXTRACTOR" | "PENDING";
 
 export type AdminProfileUser = {
   id: string;
@@ -77,7 +77,11 @@ export const updateAdminUserRole = createServerFn({ method: "POST" })
     const input = data as Partial<UpdateAdminUserRoleInput>;
     const role = input?.role;
 
-    if (role !== "ADMIN" && role !== "CURATOR" && role !== "EXTRACTOR") {
+    if (role !== "ADMIN" &&
+      role !== "CURATOR" &&
+      role !== "EXTRACTOR" &&
+      role !== "PENDING"
+    ) {
       throw new Error("Invalid role");
     }
 

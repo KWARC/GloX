@@ -24,7 +24,7 @@ export async function requireUserId(): Promise<string> {
     };
     const user = await prisma.user.findUnique({
       where: { id: decoded.userId },
-      select: { passwordHash: true },
+      select: { passwordHash: true, role: true },
     });
 
     if (
@@ -37,6 +37,11 @@ export async function requireUserId(): Promise<string> {
       )
     ) {
       throw new Error("Invalid or expired session");
+    }
+
+    // New accounts stay PENDING until an admin assigns a role.
+    if (user.role === "PENDING") {
+      throw new Error("Account awaiting approval");
     }
 
     return decoded.userId;
