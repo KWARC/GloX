@@ -55,6 +55,8 @@ import { currentUser } from "@/server/auth/currentUser";
 import { useEffect, useRef, useState } from "react";
 import type { FloDownStatement } from "@/types/floDown.types";
 
+const PAGE_MODE_STORAGE_KEY = "glox:module-description-mode";
+
 export const Route = createFileRoute("/module-description/$moduleId")({
   loader: async () => {
     const user = await currentUser();
@@ -94,8 +96,15 @@ function ModuleDescriptionDetailPage() {
   const [resetOpen, setResetOpen] = useState(false);
   const [markOpen, setMarkOpen] = useState(false);
   const [canonicalModuleId, setCanonicalModuleId] = useState("");
-  // Not persisted: every mount starts in Extract mode (R-MOD-33).
-  const [pageMode, setPageMode] = useState<"extract" | "review">("extract");
+  // One browser-wide preference (not per module); read after mount to keep SSR markup stable.
+  const [pageMode, setPageModeState] = useState<"extract" | "review">("extract");
+  useEffect(() => {
+    if (window.localStorage.getItem(PAGE_MODE_STORAGE_KEY) === "review") setPageModeState("review");
+  }, []);
+  function setPageMode(mode: "extract" | "review") {
+    setPageModeState(mode);
+    window.localStorage.setItem(PAGE_MODE_STORAGE_KEY, mode);
+  }
   const [latexOpen, setLatexOpen] = useState(false);
   const [latexPreview, setLatexPreview] = useState<{
     moduleTex: TexFilePreview;

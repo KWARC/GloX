@@ -196,7 +196,8 @@ favorites.
 **R-MOD-33 (State-Driven):** WHILE an authenticated Extractor, Curator, or Admin works in a module
 description workspace, the system MUST offer the **Extract** mode, in which definitions are listed
 without any classification into main, anticipated, or prerequisite concepts. The workspace MUST
-open in Extract mode on every visit.
+open in Extract mode on a user's first visit, and afterwards in the mode the user last chose
+(one browser-wide preference, not per module).
 
 **R-MOD-34 (Ubiquitous):** The system MUST NOT offer **Review** mode, or accept a change of a
 symbol's status, from unauthenticated users or from users who are neither Curator nor Admin, and

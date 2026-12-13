@@ -385,7 +385,8 @@ with the allow-listed predicates only. The superseded `placement`, `knownFromMod
 #### UI
 
 **S-MOD-39 (State-Driven):** The route MUST hold the mode in component state initialised to
-`extract` on every mount (not persisted). A mode toggle MUST render only when the caller is
+`extract`, then set from the single `localStorage` key `glox:module-description-mode` after mount
+(one browser-wide entry, not per module; written on every toggle). A mode toggle MUST render only when the caller is
 Curator or Admin and the description exists and is not a duplicate. In `extract` mode the
 statements panel and the definitions panel (`ModuleDefinitionsSection`) MUST render exactly as
 before this feature (flat definitions list; no widgets; no classification UI). In `review` mode:
