@@ -125,3 +125,10 @@ export function parseDefinitionSymbols(html: string): DefinitionSymbols {
   );
   return { definienda, symrefs };
 }
+
+/** The MathHub web page of a URI (same form as the "from mathhub" link). */
+export function mathHubPageUrl(uri: string): string {
+  const base = (import.meta.env.VITE_MATHHUB_APP_URL || "https://mathhub.info").replace(/\/$/, "");
+  const query = uri.includes("?") ? uri.slice(uri.indexOf("?")) : "";
+  return query ? `${base}/${query}` : `${base}/?uri=${encodeURIComponent(uri)}`;
+}

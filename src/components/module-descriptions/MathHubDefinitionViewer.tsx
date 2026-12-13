@@ -1,12 +1,12 @@
 import { SymbolStatusWidgets } from "@/components/module-descriptions/SymbolStatusWidgets";
 import { FtmlDefinitionFragment } from "@/components/module-descriptions/FtmlDefinitionFragment";
-import { definitionLanguage } from "@/lib/mathhubDefinition";
+import { definitionLanguage, mathHubPageUrl } from "@/lib/mathhubDefinition";
 import type { TripleLike } from "@/lib/moduleTeachingPromise";
 import {
   getMathHubDefinition,
   listMathHubDefinitions,
 } from "@/serverFns/moduleDescription.server";
-import { Box, Button, Group, Loader, Text } from "@mantine/core";
+import { Anchor, Box, Button, Group, Loader, Text } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -71,7 +71,7 @@ export function MathHubDefinitionViewer({
   const widgets = [...definienda, ...symrefs].filter((item) => item.uri !== symbolUri);
 
   return (
-    <Box mt="xs" data-testid="mathhub-definition">
+    <Box mt="xs" data-testid="mathhub-definition" style={{ minWidth: 0, maxWidth: "100%" }}>
       {total > 1 && (
         <Group gap="xs" mb={4}>
           <Button
@@ -80,19 +80,28 @@ export function MathHubDefinitionViewer({
             disabled={position === 0}
             onClick={() => setIndex(position - 1)}
           >
-            ← Previous
+            ←
           </Button>
-          <Text size="xs" c="dimmed">
-            Definition {position + 1} of {total}
+          <Anchor
+            size="xs"
+            c="dimmed"
+            underline="always"
+            href={current ? mathHubPageUrl(current) : undefined}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Open this definition on MathHub"
+            aria-label="Open this definition on MathHub"
+          >
+            {position + 1} of {total}
             {lang ? ` (${lang})` : ""}
-          </Text>
+          </Anchor>
           <Button
             size="compact-xs"
             variant="default"
             disabled={position >= total - 1}
             onClick={() => setIndex(position + 1)}
           >
-            Next →
+            →
           </Button>
         </Group>
       )}

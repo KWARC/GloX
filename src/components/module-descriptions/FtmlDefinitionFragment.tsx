@@ -72,5 +72,12 @@ export function FtmlDefinitionFragment({
     );
   }
   if (!mod || !settled) return <Loader size="xs" />;
-  return <mod.FTMLFragment fragment={{ type: "HtmlString", html, uri }} />;
+  // FTML lays the definition out at a fixed width (~600px); scroll sideways instead of overflowing.
+  return (
+    <div style={{ maxWidth: "100%", minWidth: 0, overflowX: "auto", overflowY: "hidden" }}>
+      <div style={{ width: "max-content", minWidth: "100%" }}>
+        <mod.FTMLFragment fragment={{ type: "HtmlString", html, uri }} />
+      </div>
+    </div>
+  );
 }

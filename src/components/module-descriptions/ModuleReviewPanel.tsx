@@ -72,7 +72,7 @@ export function ModuleReviewPanel({
 
   function renderCard(block: ModuleDefinitionBlock) {
     return (
-      <Paper key={block.id} withBorder p="sm" radius="md" data-testid="review-card">
+      <Paper key={block.id} withBorder p={6} radius="sm" data-testid="review-card">
         <FtmlPreview
           docId={block.id}
           ftmlAst={block.statement}
@@ -95,8 +95,9 @@ export function ModuleReviewPanel({
     if (entry.kind === "own") return renderCard(entry.block);
     const source = sources?.[entry.uri];
     return (
-      <Paper key={entry.uri} withBorder p="sm" radius="md" data-testid="referenced-card">
-        <Box>
+      <Paper key={entry.uri} withBorder p={6} radius="sm" data-testid="referenced-card">
+        <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
+          <Box style={{ minWidth: 0 }}>
           <SymbolStatusWidgets
             moduleId={moduleId}
             moduleDescriptionId={moduleDescriptionId}
@@ -105,16 +106,17 @@ export function ModuleReviewPanel({
             ownedUris={ownedUris}
             inline
           />
+          </Box>
           {source?.kind === "mathhub" ? (
-            <Anchor size="xs" href={source.href} target="_blank" rel="noopener noreferrer">
+            <Anchor size="xs" style={{ whiteSpace: "nowrap" }} href={source.href} target="_blank" rel="noopener noreferrer">
               from mathhub
             </Anchor>
           ) : !source || source.kind === "unknown" ? (
-            <Text size="xs" c="dimmed">
+            <Text size="xs" c="dimmed" ta="right">
               {source ? "not found on MathHub or in any module" : "looking up…"}
             </Text>
           ) : null}
-        </Box>
+        </Group>
         {source?.kind === "mathhub" && (
           <MathHubDefinitionViewer
             moduleId={moduleId}
@@ -169,8 +171,8 @@ export function ModuleReviewPanel({
         flexDirection: "column",
       }}
     >
-      <ScrollArea style={{ flex: 1 }} p="sm">
-        <Stack gap="md" p="sm">
+      <ScrollArea style={{ flex: 1 }}>
+        <Stack gap="sm" p={6}>
           {ALL_GROUPS.map((group) => (
             <Box key={group}>
               <Group gap="xs" mb="xs">
@@ -180,7 +182,7 @@ export function ModuleReviewPanel({
                 </Text>
                 <Badge variant="light">{panel[group].length}</Badge>
               </Group>
-              <Stack gap="xs">
+              <Stack gap={4}>
                 {panel[group].length === 0 ? (
                   <Text size="sm" c="dimmed">
                     {group === "unclassified" ? "Nothing unclassified." : "None."}

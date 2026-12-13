@@ -64,7 +64,7 @@ export function SymbolStatusWidgets({
 
   if (symbols.length === 0) return null;
 
-  // Definienda (declared here) on the first line, symrefs on their own line below.
+  // Definienda (declared here, bold) first, then a divider, then symrefs, all in one wrapping row.
   const definienda = symbols.filter((symbol) => symbol.declaredHere);
   const symrefs = symbols.filter((symbol) => !symbol.declaredHere);
 
@@ -129,8 +129,15 @@ export function SymbolStatusWidgets({
           {error.message}
         </Alert>
       )}
-      {definienda.length > 0 && <Group gap={4}>{definienda.map(renderSymbol)}</Group>}
-      {symrefs.length > 0 && <Group gap={4}>{symrefs.map(renderSymbol)}</Group>}
+      <Group gap={4}>
+        {definienda.map(renderSymbol)}
+        {definienda.length > 0 && symrefs.length > 0 && (
+          <Text c="dimmed" size="sm" aria-hidden mx={2}>
+            |
+          </Text>
+        )}
+        {symrefs.map(renderSymbol)}
+      </Group>
     </Box>
   );
 }
