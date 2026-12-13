@@ -1,0 +1,306 @@
+import { documentUriFromGlox } from "@/lib/flodownUris";
+import { parseDeclaredSymbolsInfo } from "@/server/declaredSymbolsInfo";
+import {
+  collectDefiniendumUris,
+  collectDefinienda,
+  collectSymrefs,
+} from "@/server/ftml/statementContent";
+import type { FloDownStatement } from "@/types/floDown.types";
+
+/**
+ * Teaching-promise triples (S-MOD-33…S-MOD-37): (module, predicate, symbol).
+ * Only symbols are classified; a definition block is never classified.
+ */
+
+/** Predicate allow-list. The `Triple.predicate` column is plain text; adding one needs no migration. */
+export const TEACHING_PREDICATES = {
+  main: "hasMainConcept",
+  anticipated: "hasAnticipatedConcept",
+  prereq: "hasPreReq",
+} as const;
+
+export type TeachingStatus = keyof typeof TEACHING_PREDICATES;
+export type TeachingPredicate = (typeof TEACHING_PREDICATES)[TeachingStatus];
+/** `none` means no triple. */
+export type SymbolStatus = TeachingStatus | "none";
+
+export const TEACHING_STATUSES = Object.keys(TEACHING_PREDICATES) as TeachingStatus[];
+export const TEACHING_PREDICATE_VALUES: TeachingPredicate[] =
+  Object.values(TEACHING_PREDICATES);
+
+export const SYMBOL_STATUS_LABELS: Record<SymbolStatus, string> = {
+  none: "None",
+  main: "Main concept",
+  anticipated: "Anticipated concept",
+  prereq: "Prerequisite",
+};
+
+/** Emoji per status, shared by the symbol widgets and the review panel headings (UI only, not TeX). */
+export const STATUS_EMOJI: Record<SymbolStatus, string> = {
+  main: "🎯",
+  anticipated: "💡",
+  prereq: "🪜",
+  none: "◯",
+};
+
+/** Visible headings, shared by the review panel and the module TeX. */
+export const TEACHING_SECTION_HEADINGS = {
+  unclassified: "Unclassified",
+  main: "Main concepts",
+  anticipated: "Anticipated lecture contents",
+  prereq: "Prerequisites",
+} as const;
+
+export function isTeachingPredicate(value: string): value is TeachingPredicate {
+  return (TEACHING_PREDICATE_VALUES as readonly string[]).includes(value);
+}
+
+export function statusOfPredicate(predicate: string): TeachingStatus | null {
+  return (
+    TEACHING_STATUSES.find((status) => TEACHING_PREDICATES[status] === predicate) ??
+    null
+  );
+}
+
+/** The module's FloDown document URI: the triple subject (S-MOD-34). */
+export function moduleSubjectUri(params: {
+  futureRepo: string;
+  modulesFilePath: string;
+  moduleId: string;
+  language: string;
+}): string {
+  return documentUriFromGlox({
+    futureRepo: params.futureRepo,
+    filePath: params.modulesFilePath,
+    fileName: params.moduleId,
+    language: params.language,
+  });
+}
+
+/** Short symbol name from an opaque symbol URI (`s=` / `m=` param or last segment). */
+export function symbolLabelFromUri(uri: string): string {
+  try {
+    const url = new URL(uri);
+    const named = url.searchParams.get("s") ?? url.searchParams.get("m");
+    if (named) return named;
+    const last = url.pathname.split("/").filter(Boolean).pop();
+    if (last) return last;
+  } catch {
+    // not a URL: fall through
+  }
+  return uri;
+}
+
+/** The symbol's name: the `s` query parameter of its URI, else `fallback`. */
+export function symbolNameFromUri(uri: string, fallback: string): string {
+  try {
+    return new URL(uri).searchParams.get("s") || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export type ConceptRef = { uri: string; label: string };
+export type StatementSymbol = ConceptRef;
+export type BlockSymbol = ConceptRef & { declaredHere: boolean };
+
+export type ModuleTeachingConcepts = {
+  main: ConceptRef[];
+  anticipated: ConceptRef[];
+  prereq: ConceptRef[];
+};
+
+export type TripleLike = { predicate: string; object: string };
+
+export type TeachingBlock = {
+  id: string;
+  statement: FloDownStatement;
+  declaredSymbols?: readonly string[];
+  declaredSymbolsInfo?: unknown;
+};
+
+/** Unique symref and definiendum URIs of a statement; the first text seen is the label. */
+export function statementSymbols(statement: FloDownStatement): StatementSymbol[] {
+  const byUri = new Map<string, string>();
+  for (const ref of collectSymrefs(statement)) {
+    if (!byUri.has(ref.uri)) byUri.set(ref.uri, ref.text.trim());
+  }
+  for (const item of collectDefinienda(statement)) {
+    if (item.uri && !byUri.has(item.uri)) byUri.set(item.uri, item.text.trim());
+  }
+  return [...byUri.entries()].map(([uri, text]) => ({
+    uri,
+    label: text || symbolLabelFromUri(uri),
+  }));
+}
+
+/** Symbols a block declares: declaredSymbolsInfo, else declaredSymbols, else definiendum URIs. */
+export function blockDeclaredSymbols(block: TeachingBlock): ConceptRef[] {
+  const info = parseDeclaredSymbolsInfo(block.declaredSymbolsInfo);
+  if (info.length > 0) {
+    return info.map((item) => ({ uri: item.symbolUri, label: item.symbolName }));
+  }
+  const declared =
+    block.declaredSymbols && block.declaredSymbols.length > 0
+      ? [...block.declaredSymbols]
+      : collectDefiniendumUris(block.statement);
+  return declared.map((uri) => ({ uri, label: symbolLabelFromUri(uri) }));
+}
+
+/** Declared symbols first (flagged), then the statement's other symbols. */
+export function blockSymbols(block: TeachingBlock): BlockSymbol[] {
+  const declared = blockDeclaredSymbols(block);
+  const declaredUris = new Set(declared.map((symbol) => symbol.uri));
+  return [
+    ...declared.map((symbol) => ({ ...symbol, declaredHere: true })),
+    ...statementSymbols(block.statement)
+      .filter((symbol) => !declaredUris.has(symbol.uri))
+      .map((symbol) => ({ ...symbol, declaredHere: false })),
+  ];
+}
+
+/** Every symbol the module declares or uses: the set a status may be set for. */
+export function moduleSymbolUris(input: {
+  statements: readonly FloDownStatement[];
+  blocks: readonly TeachingBlock[];
+}): Set<string> {
+  const uris = new Set<string>();
+  for (const statement of input.statements) {
+    for (const symbol of statementSymbols(statement)) uris.add(symbol.uri);
+  }
+  for (const block of input.blocks) {
+    for (const symbol of blockSymbols(block)) uris.add(symbol.uri);
+  }
+  return uris;
+}
+
+export function statusBySymbol(
+  triples: readonly TripleLike[],
+): Map<string, TeachingStatus> {
+  const map = new Map<string, TeachingStatus>();
+  for (const triple of triples) {
+    const status = statusOfPredicate(triple.predicate);
+    if (status) map.set(triple.object, status);
+  }
+  return map;
+}
+
+export type ReviewEntry<B extends TeachingBlock> =
+  | { kind: "own"; block: B }
+  | { kind: "referenced"; uri: string; label: string };
+
+export type ReviewPanel<B extends TeachingBlock> = {
+  unclassified: ReviewEntry<B>[];
+  main: ReviewEntry<B>[];
+  anticipated: ReviewEntry<B>[];
+  prereq: ReviewEntry<B>[];
+};
+
+/** Labels known from the module's statements and blocks, for symbols without a declaration. */
+function labelLookup(
+  statements: readonly FloDownStatement[],
+  blocks: readonly TeachingBlock[],
+): Map<string, string> {
+  const labels = new Map<string, string>();
+  const remember = (symbol: ConceptRef) => {
+    if (!labels.has(symbol.uri)) labels.set(symbol.uri, symbol.label);
+  };
+  for (const block of blocks) blockDeclaredSymbols(block).forEach(remember);
+  for (const statement of statements) statementSymbols(statement).forEach(remember);
+  for (const block of blocks) statementSymbols(block.statement).forEach(remember);
+  return labels;
+}
+
+function compareConcepts(a: ConceptRef, b: ConceptRef): number {
+  return a.label.localeCompare(b.label) || a.uri.localeCompare(b.uri);
+}
+
+/**
+ * Right-panel groups (S-MOD-37). No derivation: a block sits in the group of the first of its
+ * *declared* symbols that has a status, else in `unclassified`. A symbol that no block declares is
+ * a referenced entry: in its status group when it has a status, else in `unclassified` (when the
+ * module uses it). Entries are blocks first, then referenced symbols sorted by label.
+ */
+export function buildReviewPanel<B extends TeachingBlock>(input: {
+  blocks: readonly B[];
+  triples: readonly TripleLike[];
+  statements: readonly FloDownStatement[];
+}): ReviewPanel<B> {
+  const statuses = statusBySymbol(input.triples);
+  const labels = labelLookup(input.statements, input.blocks);
+  const panel: ReviewPanel<B> = {
+    unclassified: [],
+    main: [],
+    anticipated: [],
+    prereq: [],
+  };
+
+  const declaredByAnyBlock = new Set<string>();
+  for (const block of input.blocks) {
+    const declared = blockDeclaredSymbols(block);
+    declared.forEach((symbol) => declaredByAnyBlock.add(symbol.uri));
+    const classified = declared
+      .map((symbol) => statuses.get(symbol.uri))
+      .find((status): status is TeachingStatus => status !== undefined);
+    if (classified) panel[classified].push({ kind: "own", block });
+    else panel.unclassified.push({ kind: "own", block });
+  }
+
+  // Classified symbols, plus symbols the module uses that have no status yet.
+  const candidates = new Map<string, TeachingStatus | null>(statuses);
+  for (const uri of moduleSymbolUris(input)) {
+    if (!candidates.has(uri)) candidates.set(uri, null);
+  }
+  const referenced = [...candidates.entries()]
+    .filter(([uri]) => !declaredByAnyBlock.has(uri))
+    .map(([uri, status]) => ({
+      uri,
+      status,
+      label: labels.get(uri) ?? symbolLabelFromUri(uri),
+    }))
+    .sort(compareConcepts);
+  for (const item of referenced) {
+    panel[item.status ?? "unclassified"].push({
+      kind: "referenced",
+      uri: item.uri,
+      label: item.label,
+    });
+  }
+  return panel;
+}
+
+/** Concepts per status for the module TeX (S-MOD-37, S-MOD-40): own by block order, then referenced. */
+export function buildTeachingConcepts(input: {
+  blocks: readonly TeachingBlock[];
+  triples: readonly TripleLike[];
+  statements: readonly FloDownStatement[];
+}): ModuleTeachingConcepts {
+  const statuses = statusBySymbol(input.triples);
+  const labels = labelLookup(input.statements, input.blocks);
+  const concepts: ModuleTeachingConcepts = { main: [], anticipated: [], prereq: [] };
+  const placed = new Set<string>();
+
+  for (const block of input.blocks) {
+    for (const symbol of blockDeclaredSymbols(block)) {
+      const status = statuses.get(symbol.uri);
+      if (!status || placed.has(symbol.uri)) continue;
+      placed.add(symbol.uri);
+      concepts[status].push({ uri: symbol.uri, label: symbol.label });
+    }
+  }
+
+  const referenced: (ConceptRef & { status: TeachingStatus })[] = [];
+  for (const [uri, status] of statuses) {
+    if (placed.has(uri)) continue;
+    referenced.push({
+      uri,
+      status,
+      label: labels.get(uri) ?? symbolLabelFromUri(uri),
+    });
+  }
+  referenced.sort(compareConcepts);
+  for (const item of referenced) {
+    concepts[item.status].push({ uri: item.uri, label: item.label });
+  }
+  return concepts;
+}

@@ -98,7 +98,8 @@ status as read-only.
 **R-MOD-11 (Event-Driven):** WHEN a Curator or Admin exports a module description, the system MUST
 produce a module TeX file whose name is the module identifier plus language (for example
 `12345.de.tex`), structured under Title, Inhalt, and Lernziele und Kompetenzen sections from the
-annotated statements. WHEN the description is marked as a duplicate of another, the module TeX MUST
+annotated statements, followed by the Main concepts, Anticipated lecture contents, and
+Prerequisites sections of R-MOD-40. WHEN the description is marked as a duplicate of another, the module TeX MUST
 follow R-MOD-23 instead of using only that description’s own three annotated statements.
 
 **R-MOD-12 (Event-Driven):** WHEN a Curator or Admin exports a module description, the system MUST
@@ -192,6 +193,63 @@ favorites.
 
 **Rationale:** The in-progress list is shared; a personal working set must not leak across GloXers.
 
+**R-MOD-33 (State-Driven):** WHILE an authenticated Extractor, Curator, or Admin works in a module
+description workspace, the system MUST offer the **Extract** mode, in which definitions are listed
+without any classification into main, anticipated, or prerequisite concepts. The workspace MUST
+open in Extract mode on every visit.
+
+**R-MOD-34 (Ubiquitous):** The system MUST NOT offer **Review** mode, or accept a change of a
+symbol's status, from unauthenticated users or from users who are neither Curator nor Admin, and
+MUST NOT offer or accept either for a module description that is marked as a duplicate.
+
+**Rationale:** Status drives what the publication-facing module TeX contains; premature changes by
+Extractors would bypass curator review (same class as R-MOD-14/15).
+
+**R-MOD-35 (State-Driven):** WHILE a Curator or Admin is in Review mode on a module description
+that is not marked as a duplicate, the system MUST show, below each of Title, Inhalt, and Lernziele
+und Kompetenzen and below each definition, one widget per symbol that the text uses or the
+definition declares, MUST show in each widget the symbol's current status for this module (none,
+main concept, anticipated concept, or prerequisite), and MUST let the reviewer change that status.
+All widgets for the same symbol MUST show the same status.
+
+**R-MOD-36 (Event-Driven):** WHEN a Curator or Admin sets a symbol's status to main concept,
+anticipated concept, or prerequisite, the system MUST persist exactly one statement "this module
+teaches this symbol as …" for that module and symbol, replacing any earlier status for that pair;
+WHEN the status is set to none, the system MUST remove it. Only symbols are classified; a
+definition itself is never classified.
+
+**R-MOD-37 (State-Driven):** WHILE in Review mode, the system MUST present the right panel in
+four always-visible groups — definitions with no classified symbol, together with the symbols
+that the module's Title, Inhalt, Lernziele, and definitions use but that have no status and that no
+definition of the module declares (**Unclassified**), **Main
+concepts**, **Anticipated lecture contents**, **Prerequisites** — and MUST list under the status
+groups the concepts that this module's definitions declare (as the editable definition cards) and
+the classified concepts that no definition of this module declares (as read-only entries that
+state they are referenced, not owned by this module, with a **Remove** control that sets the
+status to none). The system MUST NOT allow editing a referenced concept.
+WHEN a referenced concept exists on MathHub, the system MUST show its definition, let the reviewer
+move between its definitions when it has several, and offer a status widget for each concept the
+definition defines or uses; choosing a status adds that concept to the module. Setting the status of a symbol that the
+module itself uses to none MUST leave it listed as unclassified rather than removing it.
+
+**R-MOD-38 (Ubiquitous):** Changing a symbol's status MUST NOT change any definition's text,
+statement, version history, or status, and MUST NOT change the behaviour of any existing
+definition control in Extract mode.
+
+**R-MOD-39 (Event-Driven):** WHEN a module description is deleted, its semantics are reset, or it
+is marked as a duplicate, the system MUST NOT retain any symbol status for that module.
+
+**R-MOD-40 (Event-Driven):** WHEN a Curator or Admin exports or previews a module description, the
+module TeX MUST contain, below the existing Title, Inhalt, and Lernziele und Kompetenzen sections,
+the sections **Main concepts**, **Anticipated lecture contents**, and **Prerequisites** (always
+present, in that order), each listing the module's symbols of that status as symbol links; symbols
+with no status MUST NOT appear. Definition TeX files and their names MUST remain as before
+(**R-MOD-12** unchanged). **R-MOD-11** is amended accordingly.
+
+**R-MOD-41 (Event-Driven):** WHEN a Curator or Admin exports or previews a module description that
+is marked as a duplicate, the three added sections MUST be those of the **canonical** description;
+the Title and file name remain the duplicate's own (**R-MOD-23** otherwise unchanged).
+
 ### Binding operator / compliance promises
 
 **R-MOD-13 (Ubiquitous):** The system MUST NOT allow unauthenticated users or users without
@@ -270,6 +328,15 @@ semantics can pollute the MathHub archive path.
 | R-MOD-26 | `workspace.md` S-MOD-27 |
 | R-MOD-27 | `workspace.md` S-MOD-26 |
 | R-MOD-28 | `workspace.md` S-MOD-28 |
+| R-MOD-33 | `workspace.md` S-MOD-39 |
+| R-MOD-34 | `workspace.md` S-MOD-35, S-MOD-39 |
+| R-MOD-35 | `workspace.md` S-MOD-37, S-MOD-39 |
+| R-MOD-36 | `workspace.md` S-MOD-33, S-MOD-34, S-MOD-35, S-MOD-37 |
+| R-MOD-37 | `workspace.md` S-MOD-37, S-MOD-39, S-MOD-42 |
+| R-MOD-38 | `workspace.md` S-MOD-35, S-MOD-39 |
+| R-MOD-39 | `workspace.md` S-MOD-36 |
+| R-MOD-40 | `export.md` S-MOD-40 |
+| R-MOD-41 | `export.md` S-MOD-41 |
 
 ## Related docs
 

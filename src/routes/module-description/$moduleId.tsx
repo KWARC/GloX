@@ -6,6 +6,7 @@ import {
 } from "@/components/module-descriptions/ModuleDuplicateHint";
 import { ModuleDefinitionsSection } from "@/components/module-descriptions/ModuleDefinitionsSection";
 import { ModuleDescriptionLatexModal } from "@/components/module-descriptions/ModuleDescriptionLatexModal";
+import { ModuleReviewPanel } from "@/components/module-descriptions/ModuleReviewPanel";
 import { ModuleStatementsSection } from "@/components/module-descriptions/ModuleStatementsSection";
 import { eligibleMarkTargetIds, pickMarkCanonicalId } from "@/lib/moduleDuplicateHintDisplay";
 import { defaultDefsFilePath } from "@/lib/moduleDefsFilePath";
@@ -24,6 +25,10 @@ import {
   unmarkModuleDescriptionDuplicate,
   updateModuleDescriptionIndexStatus,
 } from "@/serverFns/moduleDescription.server";
+import {
+  buildTeachingConcepts,
+  type ModuleTeachingConcepts,
+} from "@/lib/moduleTeachingPromise";
 import { INDEX_STATUS_CONFIG, IndexStatus } from "@/types/indexStatus";
 import {
   Accordion,
@@ -36,6 +41,7 @@ import {
   Loader,
   Modal,
   Paper,
+  SegmentedControl,
   Select,
   Stack,
   Text,
@@ -47,6 +53,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { currentUser } from "@/server/auth/currentUser";
 import { useEffect, useRef, useState } from "react";
+import type { FloDownStatement } from "@/types/floDown.types";
 
 export const Route = createFileRoute("/module-description/$moduleId")({
   loader: async () => {
@@ -87,6 +94,8 @@ function ModuleDescriptionDetailPage() {
   const [resetOpen, setResetOpen] = useState(false);
   const [markOpen, setMarkOpen] = useState(false);
   const [canonicalModuleId, setCanonicalModuleId] = useState("");
+  // Not persisted: every mount starts in Extract mode (R-MOD-33).
+  const [pageMode, setPageMode] = useState<"extract" | "review">("extract");
   const [latexOpen, setLatexOpen] = useState(false);
   const [latexPreview, setLatexPreview] = useState<{
     moduleTex: TexFilePreview;
@@ -185,6 +194,18 @@ function ModuleDescriptionDetailPage() {
     },
   });
 
+  const conceptsOf = (source: {
+    definitionBlocks: Parameters<typeof buildTeachingConcepts>[0]["blocks"];
+    triples: readonly { predicate: string; object: string }[];
+    inhaltStatement: FloDownStatement;
+    lernzieleStatement: FloDownStatement;
+  }): ModuleTeachingConcepts =>
+    buildTeachingConcepts({
+      blocks: source.definitionBlocks,
+      triples: source.triples,
+      statements: [source.inhaltStatement, source.lernzieleStatement],
+    });
+
   const latexMutation = useMutation({
     mutationFn: async (
       mod: NonNullable<NonNullable<typeof data>["moduleDescription"]>,
@@ -201,11 +222,13 @@ function ModuleDescriptionDetailPage() {
             modulesFilePath: mod.modulesFilePath,
             definitionBlocks: mod.definitionBlocks,
             duplicateOfModuleId: mod.duplicateOfModuleId,
+            concepts: conceptsOf(mod),
           },
           data?.canonical
             ? {
                 inhaltStatement: data.canonical.inhaltStatement,
                 lernzieleStatement: data.canonical.lernzieleStatement,
+                concepts: conceptsOf(data.canonical),
               }
             : null,
         ),
@@ -264,6 +287,9 @@ function ModuleDescriptionDetailPage() {
   const programs = data.catalog?.programs ?? [];
   const mod = data.moduleDescription;
   const isDuplicate = Boolean(mod?.duplicateOfModuleId);
+  // Review mode: Curator/Admin only, and never for duplicates (R-MOD-34).
+  const canReview = (role === "ADMIN" || role === "CURATOR") && !!mod && !isDuplicate;
+  const reviewMode = canReview && pageMode === "review";
   const markTargets = eligibleMarkTargetIds(
     data.duplicateHint?.exact ?? [],
     data.duplicateHint?.near ?? [],
@@ -276,9 +302,22 @@ function ModuleDescriptionDetailPage() {
       style={{ overflow: "hidden", display: "flex", flexDirection: "column" }}
     >
       <Box mb="md" style={{ flexShrink: 0 }}>
-        <Group gap="sm" m="xs" align="center" wrap="wrap">
-          <Title order={2}>{title}</Title>
-          <Badge variant="light">{moduleId}</Badge>
+        <Group justify="space-between" m="xs" align="center" wrap="wrap">
+          <Group gap="sm" align="center" wrap="wrap">
+            <Title order={2}>{title}</Title>
+            <Badge variant="light">{moduleId}</Badge>
+          </Group>
+          {canReview && (
+            <SegmentedControl
+              size="xs"
+              value={pageMode}
+              onChange={(value) => setPageMode(value as "extract" | "review")}
+              data={[
+                { value: "extract", label: "Extract" },
+                { value: "review", label: "Review" },
+              ]}
+            />
+          )}
         </Group>
 
         {mod ? (
@@ -558,17 +597,33 @@ function ModuleDescriptionDetailPage() {
                   defsFilePath={mod.defsFilePath}
                   language={mod.language}
                   definitionBlocks={mod.definitionBlocks}
+                  reviewTriples={reviewMode ? mod.triples : undefined}
                 />
               </Box>
             </Box>
           </Paper>
 
-          <ModuleDefinitionsSection
-            moduleId={moduleId}
-            moduleDescriptionId={mod.id}
-            definitionBlocks={mod.definitionBlocks}
-            canPreviewLatex={canPreviewTex}
-          />
+          {reviewMode ? (
+            <ModuleReviewPanel
+              moduleId={moduleId}
+              moduleDescriptionId={mod.id}
+              definitionBlocks={mod.definitionBlocks}
+              statements={[
+                mod.titleStatement,
+                mod.inhaltStatement,
+                mod.lernzieleStatement,
+              ]}
+              triples={mod.triples}
+              language={mod.language}
+            />
+          ) : (
+            <ModuleDefinitionsSection
+              moduleId={moduleId}
+              moduleDescriptionId={mod.id}
+              definitionBlocks={mod.definitionBlocks}
+              canPreviewLatex={canPreviewTex}
+            />
+          )}
         </Flex>
       )}
 

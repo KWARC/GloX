@@ -302,6 +302,130 @@ MUST NOT succeed for Extractor-role users.
 
 **Upstream:** R-MOD-14
 
+### Module review mode (teaching promise)
+
+#### Domain vocabulary
+
+A **triple** is one row `(subject, predicate, object)`. For this change the **subject** is the
+module's FloDown document URI, the **object** is a symbol URI, and the **predicate** is one of
+`hasMainConcept`, `hasAnticipatedConcept`, `hasPreReq`. A symbol's **status** for a module is the
+predicate of its triple, or *none* when there is no triple. A **declared** symbol is one that a
+definition block of this module declares (`declaredSymbolsInfo`, falling back to its definiendum
+URIs). A **referenced** symbol has a triple but is declared by no definition block of this module.
+
+#### Storage
+
+**S-MOD-33 (Ubiquitous):** Prisma model `Triple` MUST have `id` (uuid), `subject`, `predicate`,
+`object` (text), `updatedById` (FK `User`), `createdAt`, `updatedAt`, `@@unique([subject,
+predicate, object])`, and indexes on `(subject, predicate)` and `object`. It MUST NOT have a foreign
+key to `ModuleDescription` or `FloDownBlock`, and no column of `ModuleDescription`, `FloDownBlock`,
+or any existing table changes. A new migration creates the table; the superseded
+`ModuleDefinitionPlacement` model, enum, and migration MUST NOT exist.
+
+**Upstream:** R-MOD-36, R-MOD-38
+
+**S-MOD-34 (Ubiquitous):** The module subject URI MUST be
+`documentUriFromGlox({ futureRepo, filePath: modulesFilePath, fileName: moduleId, language })` of
+that `ModuleDescription` (the module's FloDown document URI). Predicates MUST be validated against
+the allow-list in `src/lib/moduleTeachingPromise.ts`; adding a predicate MUST NOT require a schema
+change.
+
+**Upstream:** R-MOD-36
+
+#### Write path
+
+**S-MOD-35 (Event-Driven):** `setModuleSymbolStatus({ moduleDescriptionId, symbolUri, status })`
+MUST call `requireCuratorOrAdmin` first, MUST take `updatedById` from the session (never the
+request), and MUST NOT call or reuse the shared FloDown mutation serverFns (BUG-002). It MUST
+reject: an unknown `status` (allowed: `main`, `anticipated`, `prereq`, `none`); an empty
+`symbolUri`; an unknown `moduleDescriptionId`; a module description with `duplicateOfModuleId`
+set; and, for a status other than `none`, a `symbolUri` that is not an absolute http(s) URI
+with an `s` parameter (`assertSymbolUri`). The symbol need not occur in the module: a reviewer may
+classify any symbol reached through a MathHub definition (S-MOD-42). In one transaction it MUST delete the module subject's rows for that symbol
+under every allow-listed predicate and, unless `status` is `none`, create the one new row. It
+MUST NOT write `FloDownBlock`, `FloDownBlockVersion`, or `ModuleDescription`. Input checks that
+need no database live in `src/server/modules/moduleTeachingGuards.ts`.
+
+**Upstream:** R-MOD-34, R-MOD-36, R-MOD-38
+
+**S-MOD-36 (Event-Driven):** `deleteModuleDescription`, `resetModuleSemantics`, and
+`markModuleDescriptionDuplicate` MUST delete all `Triple` rows whose subject is that module's
+subject URI in the same transaction as their other writes. Because `Triple` has no foreign key, the
+database does not cascade; omitting this is the defect to test for.
+
+**Upstream:** R-MOD-39
+
+#### Read path and pure logic
+
+**S-MOD-37 (Ubiquitous):** One pure module `src/lib/moduleTeachingPromise.ts` MUST provide, for
+both the workspace and the TeX export: the predicate allow-list and status mapping; subject-URI
+building; `statementSymbols(statement)` (unique symref and definiendum URIs, with the first text
+seen as label); `blockSymbols(block)` (declared symbols first, flagged `declaredHere`, then the
+statement's other symbols); `statusBySymbol(triples)`; `buildReviewPanel({ blocks, triples,
+statements })` returning always-present groups `unclassified`, `main`, `anticipated`, `prereq`
+(definition cards and referenced entries; a block sits in the group of the first of its declared
+symbols that has a status, else in `unclassified`; a triple whose object no block declares is a
+referenced entry); and `buildTeachingConcepts({ blocks, statements, triples })` returning
+`{ main, anticipated, prereq }` lists of `{ uri, label }` (declared-by-block first in block order,
+then referenced sorted by label then URI; labels: declared symbol name, else symref text, else the
+URI's symbol segment, else the URI). `buildReviewPanel` also lists, as referenced entries in `unclassified` (after the blocks, sorted by
+label), the symbols the module uses (`moduleSymbolUris`) that have no status and that no block
+declares. A function MUST NOT classify a block, and MUST NOT list in `buildTeachingConcepts` a symbol that has no status.
+
+**Upstream:** R-MOD-35, R-MOD-36, R-MOD-37, R-MOD-40
+
+**S-MOD-38 (Ubiquitous):** `getModuleDescriptionPage` MUST include `triples` (`{ predicate,
+object }[]` for the module's own subject) on `moduleDescription`, and, for a duplicate, the
+canonical row's `definitionBlocks` and `triples` in `canonical`. The handler MUST load the rows
+with the allow-listed predicates only. The superseded `placement`, `knownFromModuleTitles`, and
+`setModuleDefinitionPlacement` MUST NOT exist.
+
+**Upstream:** R-MOD-35, R-MOD-37, R-MOD-41
+
+#### UI
+
+**S-MOD-39 (State-Driven):** The route MUST hold the mode in component state initialised to
+`extract` on every mount (not persisted). A mode toggle MUST render only when the caller is
+Curator or Admin and the description exists and is not a duplicate. In `extract` mode the
+statements panel and the definitions panel (`ModuleDefinitionsSection`) MUST render exactly as
+before this feature (flat definitions list; no widgets; no classification UI). In `review` mode:
+
+- `ExtractedTextPanel` has an optional `renderFooter(item)` prop (nothing rendered by default);
+  `ModuleStatementsSection` uses it (via `reviewTriples`) to render, under Title, Inhalt, and
+  Lernziele, one **symbol widget** per symbol of that statement (`statementSymbols`).
+- The right panel is `ModuleReviewPanel` (replacing `ModuleDefinitionsSection`, which is unchanged):
+  `buildReviewPanel` as four headed groups (🎯 Main concepts, 💡 Anticipated lecture contents,
+  🪜 Prerequisites, ◯ Unclassified; emojis from `STATUS_EMOJI`), always shown, with counts and an
+  empty-state line. The Unclassified group lists the unclassified definition cards followed by the unclassified
+  symbols as referenced-style cards (same card, widget and MathHub definition as other referenced concepts). Definition cards are read-only (FTML preview plus widgets from `blockSymbols`,
+  declared symbols first and in bold); referenced entries render as read-only cards (label, muted
+  "referenced, not owned by this module", **Remove** that calls the same serverFn with `none`).
+- A **symbol widget** (`SymbolStatusWidgets`) is one subtle button per symbol showing the label and
+  the status emoji; hovering shows the symbol URI; clicking opens a menu with the four statuses
+  (emoji and name) and **Copy URI**. Choosing a status calls `setModuleSymbolStatus` and
+  invalidates `["module-description", moduleId]`. Widgets of the same symbol read the same
+  `statusBySymbol` map.
+- A referenced concept that exists on MathHub shows its definition(s) (**S-MOD-42**).
+
+**S-MOD-42 (Event-Driven):** WHILE a referenced concept exists on MathHub, `ModuleReviewPanel`
+MUST render `MathHubDefinitionViewer` in its card. `listMathHubDefinitions` MUST call
+`requireCuratorOrAdmin` and return the definition URIs of the symbol from the FLAMS knowledge
+graph (`SELECT ?q WHERE { ?q ulo:defines <symbol> }` on `{VITE_FTML_SERVER_URL}/api/backend/query`,
+IRI percent-encoded by `encodeSparqlIri`), the module's language first. `getMathHubDefinition`
+MUST call `requireCuratorOrAdmin`, fetch `{backend}/content/fragment?uri=<definitionUri>`, and
+return the HTML, CSS links, and the definienda (`data-ftml-definiendum`, `data-ftml-fors`) and
+symrefs (`data-ftml-head`) restricted to concept symbols (`s` parameter, not `FTML/meta`). Both
+MUST return empty or `null` on failure (the card then shows only the MathHub link). The HTML MUST
+render only in an iframe with `sandbox="allow-same-origin"` (no scripts). The viewer MUST offer
+Previous / Next when the symbol has more than one definition and one status widget per definiendum
+and symref other than the concept itself; it MUST NOT add any concept to the module until the
+reviewer picks a status. The knowledge graph's `ulo:crossrefs` is incomplete and MUST NOT be used
+for symrefs.
+
+**Upstream:** R-MOD-37
+
+**Upstream:** R-MOD-33, R-MOD-34, R-MOD-35, R-MOD-37, R-MOD-38
+
 ## Operations
 
 - Catalog duplicate index: after catalog refresh, operators regenerate `MODULES_DIR/duplicates.json`
@@ -342,6 +466,14 @@ MUST NOT succeed for Extractor-role users.
 | S-MOD-27 | R-MOD-26 | `moduleDescriptionFavorite.test.ts` — toggle export + `requireExtractorPlus`; page `isFavorite` (integration waived) |
 | S-MOD-28 | R-MOD-28 | `moduleDescriptionFavorite.test.ts` — named model, unique pair, no shared boolean (integration waived) |
 | S-MOD-29 | R-MOD-26 | `moduleDescriptionFavorite.test.ts` — cascade on `moduleDescription` FK (integration waived) |
+| S-MOD-33 | R-MOD-36, R-MOD-38 | `moduleTeaching.test.ts` — Triple columns, unique, indexes, no module/block FK, migration, superseded model absent |
+| S-MOD-34 | R-MOD-36 | `moduleTeachingPromise.test.ts` — subject URI, predicate allow-list |
+| S-MOD-35 | R-MOD-34, R-MOD-36, R-MOD-38 | `moduleTeachingGuards.test.ts`; `moduleTeaching.test.ts` — `requireCuratorOrAdmin` first, transaction, no shared mutations, no block/version writes. Live Extractor rejection: Gap (no auth harness) |
+| S-MOD-36 | R-MOD-39 | `moduleTeaching.test.ts` — delete / reset / mark delete triples in their transaction |
+| S-MOD-37 | R-MOD-35, R-MOD-36, R-MOD-37 | `moduleTeachingPromise.test.ts` — symbols, status map, review groups, concepts |
+| S-MOD-38 | R-MOD-35, R-MOD-37, R-MOD-41 | `moduleTeaching.test.ts` — page payload contract |
+| S-MOD-39 | R-MOD-33, R-MOD-34, R-MOD-35, R-MOD-37, R-MOD-38 | Gap (no component runner); `renderFooter` optional, Extract components unchanged |
+| S-MOD-42 | R-MOD-37 | `mathhubDefinition.test.ts` — URI checks, IRI encoding, ordering, symbols from a real fragment, srcdoc. Network calls and viewer UI: Gap |
 
 ## Open documentation gaps
 

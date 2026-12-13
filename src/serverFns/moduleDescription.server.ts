@@ -18,6 +18,24 @@ import {
 } from "@/server/modules/moduleDuplicateGuards";
 import { defaultDefsFilePath } from "@/lib/moduleDefsFilePath";
 import { composeModuleTexInputForExport } from "@/lib/moduleDescriptionTex";
+import {
+  assertStatusTarget,
+  assertSymbolUri,
+  parseSetSymbolStatusInput,
+  predicateForStatus,
+} from "@/server/modules/moduleTeachingGuards";
+import {
+  fetchMathHubDefinition,
+  fetchMathHubDefinitionUris,
+  type MathHubDefinition,
+} from "@/server/modules/mathhubDefinitions";
+import {
+  buildTeachingConcepts,
+  isTeachingPredicate,
+  moduleSubjectUri,
+  TEACHING_PREDICATE_VALUES,
+  type ModuleTeachingConcepts,
+} from "@/lib/moduleTeachingPromise";
 import { selectModuleDescriptionsForBulkTexExport } from "@/lib/moduleDescriptionTexExport";
 import {
   findAllTextOccurrences,
@@ -102,6 +120,23 @@ async function cleanupOrphanedModuleSymbols(
   _moduleDescriptionId: string,
 ): Promise<void> {
   return;
+}
+
+type TeachingTriple = { subject: string; predicate: string; object: string };
+
+/** Teaching-promise triples for the given module subjects; allow-listed predicates only (S-MOD-38). */
+async function loadModuleTriples(
+  subjects: readonly string[],
+): Promise<TeachingTriple[]> {
+  if (subjects.length === 0) return [];
+  const rows = await prisma.triple.findMany({
+    where: {
+      subject: { in: [...subjects] },
+      predicate: { in: [...TEACHING_PREDICATE_VALUES] },
+    },
+    select: { subject: true, predicate: true, object: true },
+  });
+  return rows.filter((row) => isTeachingPredicate(row.predicate));
 }
 
 type ModuleDescriptionWithBlocks = Prisma.ModuleDescriptionGetPayload<{
@@ -257,14 +292,17 @@ export const getModuleDescriptionPage = createServerFn({ method: "POST" })
     if (dbRow?.duplicateOfModuleId) {
       const canonicalRow = await prisma.moduleDescription.findUnique({
         where: { moduleId: dbRow.duplicateOfModuleId },
-        select: {
-          moduleId: true,
-          titleStatement: true,
-          inhaltStatement: true,
-          lernzieleStatement: true,
+        include: {
+          floDownBlocks: {
+            where: { documentId: null },
+            orderBy: { createdAt: "asc" },
+          },
         },
       });
       if (canonicalRow) {
+        const canonicalTriples = await loadModuleTriples([
+          moduleSubjectUri(canonicalRow),
+        ]);
         canonical = {
           moduleId: canonicalRow.moduleId,
           titleStatement: assertFloDownStatement(canonicalRow.titleStatement),
@@ -272,9 +310,18 @@ export const getModuleDescriptionPage = createServerFn({ method: "POST" })
           lernzieleStatement: assertFloDownStatement(
             canonicalRow.lernzieleStatement,
           ),
+          definitionBlocks: toTexExportInput(canonicalRow).definitionBlocks,
+          triples: canonicalTriples.map(({ predicate, object }) => ({
+            predicate,
+            object,
+          })),
         };
       }
     }
+
+    const ownTriples = (
+      dbRow ? await loadModuleTriples([moduleSubjectUri(dbRow)]) : []
+    ).filter((triple) => isTeachingPredicate(triple.predicate));
 
     return {
       moduleId,
@@ -299,6 +346,10 @@ export const getModuleDescriptionPage = createServerFn({ method: "POST" })
             language: dbRow.language,
             indexStatus: dbRow.indexStatus,
             isFavorite: dbRow.favorites.length > 0,
+            triples: ownTriples.map(({ predicate, object }) => ({
+              predicate,
+              object,
+            })),
             definitionBlocks: dbRow.floDownBlocks.map((block) => ({
               id: block.id,
               originalText: block.originalText,
@@ -585,12 +636,23 @@ export const deleteModuleDescription = createServerFn({ method: "POST" })
 
     const row = await prisma.moduleDescription.findUnique({
       where: { id: data.moduleDescriptionId },
-      select: { id: true, moduleId: true },
+      select: {
+        id: true,
+        moduleId: true,
+        futureRepo: true,
+        modulesFilePath: true,
+        language: true,
+      },
     });
     if (!row) throw new Error("Module description not found");
 
     await cleanupOrphanedModuleSymbols(row.id);
-    await prisma.moduleDescription.delete({ where: { id: row.id } });
+    await prisma.$transaction(async (tx) => {
+      await tx.triple.deleteMany({
+        where: { subject: moduleSubjectUri(row) },
+      });
+      await tx.moduleDescription.delete({ where: { id: row.id } });
+    });
 
     return { moduleId: row.moduleId };
   });
@@ -611,6 +673,7 @@ export const resetModuleSemantics = createServerFn({ method: "POST" })
     await cleanupOrphanedModuleSymbols(row.id);
 
     await prisma.$transaction(async (tx) => {
+      await tx.triple.deleteMany({ where: { subject: moduleSubjectUri(row) } });
       await tx.floDownBlock.deleteMany({
         where: { moduleDescriptionId: row.id },
       });
@@ -690,6 +753,7 @@ export const markModuleDescriptionDuplicate = createServerFn({ method: "POST" })
     await cleanupOrphanedModuleSymbols(row.id);
 
     await prisma.$transaction(async (tx) => {
+      await tx.triple.deleteMany({ where: { subject: moduleSubjectUri(row) } });
       if (plan.deleteDefinitionBlocks) {
         await tx.floDownBlock.deleteMany({
           where: { moduleDescriptionId: row.id },
@@ -867,6 +931,85 @@ export const toggleModuleDescriptionFavorite = createServerFn({ method: "POST" }
     return { moduleDescriptionId, isFavorite: data.favorite };
   });
 
+export const listMathHubDefinitions = createServerFn({ method: "POST" })
+  .inputValidator((data: { symbolUri: string; language?: string }) => data)
+  .handler(async ({ data }): Promise<string[]> => {
+    await requireCuratorOrAdmin();
+    try {
+      return await fetchMathHubDefinitionUris(
+        data.symbolUri,
+        data.language?.trim() || DEFAULT_LANGUAGE,
+      );
+    } catch {
+      return [];
+    }
+  });
+
+export const getMathHubDefinition = createServerFn({ method: "POST" })
+  .inputValidator((data: { definitionUri: string }) => data)
+  .handler(async ({ data }): Promise<MathHubDefinition | null> => {
+    await requireCuratorOrAdmin();
+    try {
+      return await fetchMathHubDefinition(data.definitionUri);
+    } catch {
+      return null;
+    }
+  });
+
+export const setModuleSymbolStatus = createServerFn({ method: "POST" })
+  .inputValidator(
+    (data: {
+      moduleDescriptionId: string;
+      symbolUri: string;
+      status: string;
+    }) => data,
+  )
+  .handler(async ({ data }) => {
+    const userId = await requireCuratorOrAdmin();
+    const input = parseSetSymbolStatusInput({
+      status: data.status,
+      symbolUri: data.symbolUri,
+    });
+
+    const row = await prisma.moduleDescription.findUnique({
+      where: { id: data.moduleDescriptionId },
+      include: {
+        floDownBlocks: {
+          where: { documentId: null },
+          orderBy: { createdAt: "asc" },
+        },
+      },
+    });
+    assertStatusTarget(row);
+    if (!row) throw new Error("Module description not found");
+
+    assertSymbolUri({ status: input.status, symbolUri: input.symbolUri });
+
+    const subject = moduleSubjectUri(row);
+    const predicate = predicateForStatus(input.status);
+    await prisma.$transaction(async (tx) => {
+      await tx.triple.deleteMany({
+        where: {
+          subject,
+          object: input.symbolUri,
+          predicate: { in: [...TEACHING_PREDICATE_VALUES] },
+        },
+      });
+      if (predicate) {
+        await tx.triple.create({
+          data: {
+            subject,
+            predicate,
+            object: input.symbolUri,
+            updatedById: userId,
+          },
+        });
+      }
+    });
+
+    return { ok: true, status: input.status, symbolUri: input.symbolUri };
+  });
+
 export const listModuleDescriptionsForTexExport = createServerFn({ method: "POST" })
   .inputValidator((data: { indexStatus?: IndexStatus | null } | undefined) => ({
     indexStatus: data?.indexStatus ?? null,
@@ -889,8 +1032,24 @@ export const listModuleDescriptionsForTexExport = createServerFn({ method: "POST
       data.indexStatus,
     );
 
+    const triples = await loadModuleTriples(
+      rows.map((row) => moduleSubjectUri(row)),
+    );
+
+    const conceptsFor = (row: ModuleDescriptionWithBlocks): ModuleTeachingConcepts => {
+      const subject = moduleSubjectUri(row);
+      return buildTeachingConcepts({
+        blocks: toTexExportInput(row).definitionBlocks,
+        triples: triples.filter((triple) => triple.subject === subject),
+        statements: [
+          assertFloDownStatement(row.inhaltStatement),
+          assertFloDownStatement(row.lernzieleStatement),
+        ],
+      });
+    };
+
     return selected.map((row) => {
-      const input = toTexExportInput(row);
+      const input = { ...toTexExportInput(row), concepts: conceptsFor(row) };
       if (!row.duplicateOfModuleId) return input;
       const canonical = rows.find(
         (candidate) => candidate.moduleId === row.duplicateOfModuleId,
@@ -903,6 +1062,7 @@ export const listModuleDescriptionsForTexExport = createServerFn({ method: "POST
               lernzieleStatement: assertFloDownStatement(
                 canonical.lernzieleStatement,
               ),
+              concepts: conceptsFor(canonical),
             }
           : null,
       ) as ModuleDescriptionTexExportInput;
@@ -929,3 +1089,107 @@ export const updateModuleDescriptionIndexStatus = createServerFn({
 
 // Re-export for queries that should only see document blocks
 export { documentFloDownBlockWhere };
+
+export type ReferencedConceptSource =
+  | { kind: "mathhub"; href: string }
+  | {
+      kind: "modules";
+      block: {
+        id: string;
+        statement: FloDownStatement;
+        declaredSymbols: string[];
+        declaredSymbolsInfo: object;
+      };
+      moduleIds: string[];
+    }
+  | { kind: "unknown" };
+
+/** MathHub app link for a symbol URI (`http://mathhub.info?a=…&m=…&s=…`). */
+function mathHubHref(uri: string): string {
+  const base = (
+    import.meta.env.VITE_MATHHUB_APP_URL || "https://mathhub.info"
+  ).replace(/\/$/, "");
+  const query = uri.includes("?") ? uri.slice(uri.indexOf("?")) : "";
+  return query ? `${base}/${query}` : `${base}/?uri=${encodeURIComponent(uri)}`;
+}
+
+async function existsOnMathHub(uri: string): Promise<boolean> {
+  const server = import.meta.env.VITE_FTML_SERVER_URL;
+  if (!server) return false;
+  try {
+    const resp = await fetch(
+      `${server.replace(/\/$/, "")}/content/fragment?${new URLSearchParams({ uri })}`,
+      { signal: AbortSignal.timeout(8000) },
+    );
+    return resp.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Where a referenced (not owned) concept comes from: MathHub if it exists there, else the module
+ * definition blocks that declare it (first block plus all owning modules), else unknown.
+ */
+export const resolveReferencedConcepts = createServerFn({ method: "POST" })
+  .inputValidator((data: { uris: string[] }) => data)
+  .handler(async ({ data }) => {
+    await requireExtractorPlus();
+    const result: Record<string, ReferencedConceptSource> = {};
+    const uris = [...new Set(data.uris)].slice(0, 100);
+    for (const uri of uris) {
+      if (await existsOnMathHub(uri)) {
+        result[uri] = { kind: "mathhub", href: mathHubHref(uri) };
+        continue;
+      }
+      const blocks = await prisma.floDownBlock.findMany({
+        where: {
+          moduleDescriptionId: { not: null },
+          documentId: null,
+          status: { not: "DISCARDED" },
+          declaredSymbolsInfo: { array_contains: [{ symbolUri: uri }] },
+        },
+        orderBy: { createdAt: "asc" },
+        include: { moduleDescription: { select: { moduleId: true } } },
+      });
+      const first = blocks[0];
+      if (!first) {
+        result[uri] = { kind: "unknown" };
+        continue;
+      }
+      const moduleIds = [
+        ...new Set(
+          blocks.flatMap((b) =>
+            b.moduleDescription ? [b.moduleDescription.moduleId] : [],
+          ),
+        ),
+      ];
+      result[uri] = {
+        kind: "modules",
+        block: {
+          id: first.id,
+          statement: assertFloDownStatement(first.statement),
+          declaredSymbols: declaredUrisFromJson(first.declaredSymbolsInfo),
+          declaredSymbolsInfo: (first.declaredSymbolsInfo ?? []) as object,
+        },
+        moduleIds,
+      };
+    }
+    return result;
+  });
+
+/** All teaching-promise triples (allow-listed predicates), for the HEO RDF export. */
+export const listTeachingTriplesForExport = createServerFn({ method: "POST" }).handler(
+  async () => {
+    await requireCuratorOrAdmin();
+    return loadAllTeachingTriples();
+  },
+);
+
+async function loadAllTeachingTriples(): Promise<TeachingTriple[]> {
+  const rows = await prisma.triple.findMany({
+    where: { predicate: { in: [...TEACHING_PREDICATE_VALUES] } },
+    select: { subject: true, predicate: true, object: true },
+  });
+  return rows.filter((row) => isTeachingPredicate(row.predicate));
+}

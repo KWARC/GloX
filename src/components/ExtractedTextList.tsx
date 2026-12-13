@@ -12,7 +12,7 @@ import {
   Tooltip,
 } from "@mantine/core";
 import { useMediaQuery } from "@mantine/hooks";
-import { useState, type MouseEvent } from "react";
+import { useState, type MouseEvent, type ReactNode } from "react";
 import {
   IconDog,
   IconArrowLeft,
@@ -114,6 +114,8 @@ interface ExtractedTextPanelProps {
   itemLabels?: Record<string, string>;
   fillHeight?: boolean;
   symbolContext?: FloDownSymbolContext;
+  /** Rendered at the bottom of each item (module Review mode symbol widgets). */
+  renderFooter?: (item: ExtractedItem) => ReactNode;
 }
 
 export function ExtractedTextPanel({
@@ -139,6 +141,7 @@ export function ExtractedTextPanel({
   itemLabels,
   fillHeight = !compact,
   symbolContext,
+  renderFooter,
 }: ExtractedTextPanelProps) {
   const isMobile = useMediaQuery("(max-width: 768px)");
   const [jsonDrafts, setJsonDrafts] = useState<Record<string, string>>({});
@@ -373,6 +376,8 @@ export function ExtractedTextPanel({
                       />
                     </>
                   )}
+
+                  {renderFooter?.(item)}
 
                   {showFloDownBlockMeta && (
                     <Tooltip label="Move file path" withArrow>

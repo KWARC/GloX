@@ -5,6 +5,10 @@ import {
   documentUriFromGlox,
 } from "@/lib/flodownUris";
 import type { TexZipFile } from "@/lib/texZipExport";
+import {
+  TEACHING_SECTION_HEADINGS,
+  type ModuleTeachingConcepts,
+} from "@/lib/moduleTeachingPromise";
 import { declaredNamesFromJson } from "@/server/declaredSymbolsInfo";
 import {
   mountStatementOnFloDown,
@@ -39,12 +43,17 @@ export type GenerateModuleTexInput = {
   modulesFilePath: string;
   definitionBlocks: DefinitionBlockInput[];
   duplicateOfModuleId?: string | null;
+  /** Teaching-promise concepts for the three trailing sections; absent means none. */
+  concepts?: ModuleTeachingConcepts;
 };
 
 export type CanonicalTexStatements = Pick<
   GenerateModuleTexInput,
   "inhaltStatement" | "lernzieleStatement"
->;
+> &
+  Partial<Pick<GenerateModuleTexInput, "concepts">>;
+
+const NO_CONCEPTS: ModuleTeachingConcepts = { main: [], anticipated: [], prereq: [] };
 
 /** Alias TeX: this module's title + canonical Inhalt/Lernziele; no alias definitions. */
 export function composeModuleTexInputForExport(
@@ -62,6 +71,8 @@ export function composeModuleTexInputForExport(
     inhaltStatement: canonical.inhaltStatement,
     lernzieleStatement: canonical.lernzieleStatement,
     definitionBlocks: [],
+    // A duplicate never uses its own concepts, only the canonical's.
+    concepts: canonical.concepts ?? NO_CONCEPTS,
   };
 }
 
@@ -123,7 +134,7 @@ function sectionHeading(title: string): HeadingNode {
 export function buildModuleDescriptionStatement(
   input: Pick<
     GenerateModuleTexInput,
-    "titleStatement" | "inhaltStatement" | "lernzieleStatement"
+    "titleStatement" | "inhaltStatement" | "lernzieleStatement" | "concepts"
   >,
 ): FloDownStatement {
   const sections = [
@@ -139,6 +150,17 @@ export function buildModuleDescriptionStatement(
   for (const section of sections) {
     content.push(sectionHeading(section.heading));
     content.push(...normalizeToRoot(section.statement).content);
+  }
+
+  const concepts = input.concepts ?? NO_CONCEPTS;
+  for (const key of ["main", "anticipated", "prereq"] as const) {
+    content.push(sectionHeading(TEACHING_SECTION_HEADINGS[key]));
+    for (const concept of concepts[key]) {
+      content.push({
+        type: "paragraph",
+        content: [{ type: "symref", uri: concept.uri, content: [concept.label] }],
+      } as unknown as ModulePreviewBlock);
+    }
   }
 
   return content as FloDownStatement;

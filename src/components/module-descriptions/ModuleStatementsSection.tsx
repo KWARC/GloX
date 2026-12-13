@@ -5,6 +5,12 @@ import {
   normalizeContentName,
 } from "@/components/ExtractTextDialog";
 import { ExtractedTextPanel } from "@/components/ExtractedTextList";
+import { SymbolStatusWidgets } from "@/components/module-descriptions/SymbolStatusWidgets";
+import {
+  moduleSymbolUris,
+  statementSymbols,
+  type TripleLike,
+} from "@/lib/moduleTeachingPromise";
 import { ReferenceSuggestionDialog } from "@/components/ReferenceSuggestionDialog";
 import { SelectionPopup } from "@/components/SelectionPopup";
 import { SemanticPanel } from "@/components/semantic-panel/SemanticPanel";
@@ -52,6 +58,8 @@ function buildStatementItemLabels(
 }
 
 type ModuleStatementsSectionProps = {
+  /** Review mode: set (even when empty) to show the symbol status widgets under each statement. */
+  reviewTriples?: readonly TripleLike[];
   moduleId: string;
   moduleDescriptionId: string;
   titleStatement: FloDownStatement;
@@ -89,6 +97,7 @@ function toCreatedSymbolTarget(
 }
 
 export function ModuleStatementsSection({
+  reviewTriples,
   moduleId,
   moduleDescriptionId,
   titleStatement,
@@ -131,6 +140,16 @@ export function ModuleStatementsSection({
       lernzieleStatement,
       exportIdentity,
     ],
+  );
+
+  // Symbols this module uses: "none" leaves them unclassified, it never removes them.
+  const ownedUris = useMemo(
+    () =>
+      moduleSymbolUris({
+        statements: [titleStatement, inhaltStatement, lernzieleStatement],
+        blocks: definitionBlocks,
+      }),
+    [titleStatement, inhaltStatement, lernzieleStatement, definitionBlocks],
   );
 
   const itemLabels = useMemo(
@@ -341,6 +360,19 @@ export function ModuleStatementsSection({
         showFloDownBlockMeta={false}
         showDelete={false}
         showJsonEdit
+        renderFooter={
+          reviewTriples
+            ? (item) => (
+                <SymbolStatusWidgets
+                  moduleId={moduleId}
+                  moduleDescriptionId={moduleDescriptionId}
+                  symbols={statementSymbols(item.statement)}
+                  triples={reviewTriples}
+                  ownedUris={ownedUris}
+                />
+              )
+            : undefined
+        }
       />
 
       {popup && (

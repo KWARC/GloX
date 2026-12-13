@@ -41,6 +41,7 @@
 - **Module description favorites** — Extractor+ star or unstar in-progress descriptions from the Modules table, or **Add as favourites** / **Remove from favourites** on the workspace after create; **Show only favorites** filters to the caller’s personal set (stacks with status and module-ID filters).
 - **Download all module TeX** — Curator/Admin download a zip of module descriptions. The Modules status filter chooses the zip (every match, not the current page). The button reads Download all, Download extracted, Download finalized, or Download submitted. Favorites and the module-ID search do not limit the zip.
 - **Module definition blocks** — Create FloDown blocks in module context (German default).
+- **Module review mode** — Curator/Admin toggle the module workspace between Extract (default) and Review. In Review, every symbol under Title, Inhalt, Lernziele and each definition has a small button (name plus 🎯 main / 💡 anticipated / 🪜 prerequisite / ◯ none) to set its status for the module, with hover URI and Copy URI; the right panel groups concepts by status, with referenced (not owned) concepts removable; a referenced MathHub concept shows its definition (previous/next across definitions) with status buttons for the concepts it defines and uses. Statuses are stored as triples; module TeX gains Main concepts, Anticipated lecture contents, and Prerequisites sections (duplicates follow the canonical).
 
 ## Curation & export
 

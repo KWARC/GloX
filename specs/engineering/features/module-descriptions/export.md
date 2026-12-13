@@ -59,7 +59,8 @@ Out of scope (sibling specs):
 **S-MOD-11 (Event-Driven):** WHEN Curator or Admin export runs for a row that is not a duplicate,
 `generateModuleDescriptionModuleTex` MUST produce sTeX for a file named `{moduleId}.{language}.tex`
 whose content is built from the three annotated statements under Title, Inhalt, and Lernziele und
-Kompetenzen section headings.
+Kompetenzen section headings, followed by the Main concepts, Anticipated lecture contents, and
+Prerequisites sections of S-MOD-40.
 
 **Upstream:** R-MOD-11
 
@@ -73,7 +74,8 @@ named `{fileName}.{language}.tex`. Duplicate rows MUST NOT contribute definition
 set, `composeModuleTexInputForExport` / `generateModuleDescriptionModuleTex` MUST name the file
 `{this.moduleId}.{this.language}.tex`, MUST build the Title section from this row’s retained catalog
 title as plain text, and MUST build Inhalt and Lernziele from the **canonical** row’s
-`inhaltStatement` and `lernzieleStatement`.
+`inhaltStatement` and `lernzieleStatement`, and its three concept sections from the canonical
+row (S-MOD-41).
 
 **Upstream:** R-MOD-23
 
@@ -115,12 +117,33 @@ users; only Curator and Admin may invoke export.
 
 **Upstream:** R-MOD-15
 
+**S-MOD-40 (Event-Driven):** `buildModuleDescriptionStatement` MUST append, after Title, Inhalt,
+and Lernziele und Kompetenzen, level-Section headings **Main concepts**, **Anticipated lecture
+contents**, **Prerequisites** in that order, always present, each followed by one `symref`
+paragraph per concept of `GenerateModuleTexInput.concepts` (default: empty lists). The paragraph
+content is a `symref` to the concept URI with the concept label as text. Definition TeX
+generation and file names MUST NOT change. Preview LaTeX and **Show FTML** MUST use this same
+builder output.
+
+**Upstream:** R-MOD-40
+
+**S-MOD-41 (Event-Driven):** `composeModuleTexInputForExport` for a duplicate MUST keep
+`definitionBlocks` empty and MUST take `concepts` from the canonical input. The page payload
+(`canonical.triples`, `canonical.definitionBlocks`) and `listModuleDescriptionsForTexExport` MUST
+supply the canonical's concepts (built with `buildTeachingConcepts`); `listModuleDescriptionsForTexExport`
+MUST load triples for all exported subjects in one query and MUST keep calling
+`requireCuratorOrAdmin`.
+
+**Upstream:** R-MOD-41, R-MOD-23
+
 ## Test mapping
 
 | SDD rule | PRD rule | Test |
 | --- | --- | --- |
 | S-MOD-11 | R-MOD-11 | Gap (WASM serialize); compose path covered for non-duplicate via S-MOD-23 unit |
 | S-MOD-12 | R-MOD-12 | Gap (WASM serialize) |
+| S-MOD-40 | R-MOD-40 | `moduleDescriptionTex.sections.test.ts` — heading order, always present, symref paragraphs, definition files unchanged |
+| S-MOD-41 | R-MOD-41 | `moduleDescriptionTex.sections.test.ts` — canonical concepts, own Title, no definition files; `moduleTeaching.test.ts` — export payload contract |
 | S-MOD-23 | R-MOD-23 | `moduleDescriptionTex.duplicate.test.ts` — alias Title from catalog; Inhalt from canonical |
 | S-MOD-24 | R-MOD-24 | `moduleDescriptionBulkExport.test.ts` — null vs one status, favorites not dropped, duplicate composed from an out-of-filter canonical; empty set throws. `moduleDescriptionTex.duplicate.test.ts` — zip names include alias and canonical module files; duplicate-only selection omits definition files |
 | S-MOD-32 | R-MOD-32 | `moduleDescriptionBulkExport.test.ts` — four labels, no count. Extractor button visibility: Gap (no page test) |

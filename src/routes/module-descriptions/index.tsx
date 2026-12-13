@@ -1,6 +1,7 @@
 import {
   listModuleDescriptions,
   listModuleDescriptionsForTexExport,
+  listTeachingTriplesForExport,
   searchModuleDescriptions,
   toggleModuleDescriptionFavorite,
 } from "@/serverFns/moduleDescription.server";
@@ -14,6 +15,7 @@ import {
   downloadTexFilesAsZip,
   MODULE_DESCRIPTIONS_TEX_ZIP_FILE_NAME,
 } from "@/lib/texZipExport";
+import { buildHeoTurtle, downloadTurtle } from "@/lib/moduleHeoRdf";
 import { ModuleDuplicateHint, ModuleIdWithDuplicateIcon } from "@/components/module-descriptions/ModuleDuplicateHint";
 import { UploadAttributionInfo } from "@/components/UploadAttributionInfo";
 import {
@@ -121,6 +123,16 @@ function ModuleDescriptionsPage() {
         error instanceof ModuleDescriptionTexBulkExportError && error.partialSuccess,
       );
     },
+  });
+
+  const heoExportMutation = useMutation({
+    mutationFn: async () => {
+      const triples = await listTeachingTriplesForExport();
+      downloadTurtle(buildHeoTurtle(triples));
+    },
+    onMutate: () => setExportError(null),
+    onError: (error) =>
+      setExportError(error instanceof Error ? error.message : String(error)),
   });
 
   const { data: results = [], isFetching } = useQuery({
@@ -286,6 +298,17 @@ function ModuleDescriptionsPage() {
                 onClick={() => exportAllMutation.mutate(statusFilter)}
               >
                 {bulkTexExportButtonLabel(statusFilter)}
+              </Button>
+            )}
+            {canExportTex && (
+              <Button
+                variant="light"
+                size="compact-sm"
+                leftSection={<Download size={14} />}
+                loading={heoExportMutation.isPending}
+                onClick={() => heoExportMutation.mutate()}
+              >
+                Download HEO RDF
               </Button>
             )}
             <Switch
