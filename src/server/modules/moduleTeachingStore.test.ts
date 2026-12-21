@@ -29,6 +29,34 @@ function fixture(initial: StoredTriple[]) {
 }
 
 describe("teaching graph persistence", () => {
+  it("reassigns just one dimension, rejects stale bulk edits, and clears dimensions independently", async () => {
+    const { tx } = fixture([]);
+    const subject = "https://example.org/module";
+    const symbolUri = "https://example.org/?m=m&s=concept";
+    const input = { subject, symbolUri, userId: "curator" };
+    const edit = (value: Parameters<typeof updateModuleTeachingGraph>[1]["edit"]) =>
+      updateModuleTeachingGraph(tx, { ...input, edit: value });
+    const graph = async () => projectTeachingGraph(await readModuleTeachingGraph(tx, [subject]));
+
+    await edit({ status: "prereq" });
+    await edit({ dimension: "create", selected: true });
+    await edit({ dimension: "create", dimensionStatus: "main" });
+    const mixed = [
+      { subject, object: symbolUri, predicate: "hasMainConcept", dimensions: ["create"] },
+      { subject, object: symbolUri, predicate: "hasPreReq", dimensions: ["remember"] },
+    ];
+    expect(await graph()).toEqual(mixed);
+    await expect(edit({ status: "anticipated" })).rejects.toThrow("Assign by dimension");
+    await expect(edit({ dimension: "apply", selected: true })).rejects.toThrow("Assign by dimension");
+    await expect(edit({ dimension: "invalid", dimensionStatus: "main" })).rejects.toThrow("Invalid Bloom");
+    await expect(edit({ dimension: "create", dimensionStatus: "invalid" })).rejects.toThrow("Invalid Bloom");
+    expect(await graph()).toEqual(mixed);
+    await edit({ dimension: "remember", dimensionStatus: "none" });
+    expect(await graph()).toEqual([mixed[0]]);
+    await edit({ dimension: "create", dimensionStatus: "none" });
+    expect(await graph()).toEqual([]);
+  });
+
   it("round-trips edits and clears only the targeted pair graph", async () => {
     const subject = "https://example.org/module";
     const symbolUri = "https://example.org/?m=m&s=concept";

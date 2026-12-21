@@ -70,7 +70,7 @@ export function ModuleReviewPanel({
     staleTime: 5 * 60 * 1000,
   });
 
-  function renderCard(block: ModuleDefinitionBlock) {
+  function renderCard(block: ModuleDefinitionBlock, group?: GroupKey) {
     return (
       <Paper key={block.id} withBorder p={6} radius="sm" data-testid="review-card">
         <FtmlPreview
@@ -86,13 +86,26 @@ export function ModuleReviewPanel({
           symbols={blockSymbols(block)}
           triples={triples}
           ownedUris={ownedUris}
+          reviewGroup={group}
         />
       </Paper>
     );
   }
 
-  function renderEntry(entry: ReviewEntry<ModuleDefinitionBlock>) {
-    if (entry.kind === "own") return renderCard(entry.block);
+  function renderEntry(entry: ReviewEntry<ModuleDefinitionBlock>, group?: GroupKey) {
+    if (entry.kind === "own") return renderCard(entry.block, group);
+    if (entry.kind === "compact") return (
+      <SymbolStatusWidgets
+        key={entry.uri}
+        moduleId={moduleId}
+        moduleDescriptionId={moduleDescriptionId}
+        symbols={[{ uri: entry.uri, label: entry.label }]}
+        triples={triples}
+        ownedUris={ownedUris}
+        reviewGroup={entry.status}
+        inline
+      />
+    );
     const source = sources?.[entry.uri];
     return (
       <Paper key={entry.uri} withBorder p={6} radius="sm" data-testid="referenced-card">
@@ -104,6 +117,7 @@ export function ModuleReviewPanel({
             symbols={[{ uri: entry.uri, label: entry.label }]}
             triples={triples}
             ownedUris={ownedUris}
+            reviewGroup={group}
             inline
           />
           </Box>
@@ -188,7 +202,7 @@ export function ModuleReviewPanel({
                     {group === "unclassified" ? "Nothing unclassified." : "None."}
                   </Text>
                 ) : (
-                  panel[group].map(renderEntry)
+                  panel[group].map((entry) => renderEntry(entry, group === "unclassified" ? undefined : group))
                 )}
               </Stack>
             </Box>

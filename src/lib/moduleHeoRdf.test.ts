@@ -25,7 +25,7 @@ describe("buildHeoTurtle", () => {
       ...pair(MODULE, "hasMainConcept", "a", STETIGKEIT, "remember"),
       ...pair(MODULE, "hasMainConcept", "b", STETIGKEIT, "understand"),
       ...pair(MODULE, "hasAnticipatedConcept", "c", FUNKTION, "analyze"),
-      ...pair(MODULE, "hasPreReq", "d", GRENZWERT, "apply"),
+      ...pair(MODULE, "hasPreReq", "d", STETIGKEIT, "apply"),
       ...pair(OTHER_MODULE, "hasPreReq", "e", GRENZWERT, "create"),
     ]);
     const graph = new Store(new Parser().parse(ttl));
@@ -37,6 +37,8 @@ describe("buildHeoTurtle", () => {
     expect(main).toHaveLength(2);
     expect(anticipated).toHaveLength(1);
     expect(prereq).toHaveLength(1);
+    expect(graph.getObjects(prereq[0], `${ULO}po-symbol`, null).map((t) => t.value)).toEqual([STETIGKEIT]);
+    expect(graph.getObjects(prereq[0], `${ULO}cognitive-dimension`, null).map((t) => t.value)).toEqual([`${ULO}cd-apply`]);
     expect(new Set(promise.map((node) => node.value))).toEqual(
       new Set([...main, ...anticipated].map((node) => node.value)),
     );

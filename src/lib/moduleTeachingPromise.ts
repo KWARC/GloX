@@ -37,8 +37,8 @@ export const SYMBOL_STATUS_LABELS: Record<SymbolStatus, string> = {
 
 /** Emoji per status, shared by the symbol widgets and the review panel headings (UI only, not TeX). */
 export const STATUS_EMOJI: Record<SymbolStatus, string> = {
-  main: "🎯",
-  anticipated: "💡",
+  main: "⭐",
+  anticipated: "🎯",
   prereq: "🪜",
   none: "◯",
 };
@@ -132,7 +132,12 @@ export type TeachingGraphTriple = { subject: string; predicate: string; object: 
 export type TeachingClassification = { status: SymbolStatus; dimensions: readonly BloomDimension[] };
 export type TeachingEdit =
   | { status: SymbolStatus }
-  | { dimension: BloomDimension; selected: boolean };
+  | { dimension: BloomDimension; selected: boolean }
+  | { dimension: BloomDimension; dimensionStatus: SymbolStatus };
+
+export type BloomAssignments = Partial<Record<BloomDimension, TeachingStatus>>;
+export type TeachingEditInput = { status: SymbolStatus } | { dimension: unknown; selected: unknown } |
+  { dimension: unknown; dimensionStatus: unknown };
 
 export function editTeachingClassification(
   current: TeachingClassification | undefined,
@@ -155,6 +160,33 @@ export function editTeachingClassification(
   );
   if (dimensions.length === 0) throw new Error("Select at least one Bloom dimension");
   return { status: current.status, dimensions };
+}
+
+export function editTeachingAssignments(
+  current: BloomAssignments,
+  edit: TeachingEditInput,
+): BloomAssignments {
+  const dimensions = BLOOM_ORDER.filter((dimension) => current[dimension]);
+  const statuses = new Set(dimensions.map((dimension) => current[dimension]!));
+  if ("dimensionStatus" in edit) {
+    const dimension = BLOOM_ORDER.find((value) => value === edit.dimension);
+    const status = TEACHING_STATUSES.find((value) => value === edit.dimensionStatus);
+    if (!dimension || (!status && edit.dimensionStatus !== "none")) {
+      throw new Error("Invalid Bloom dimension or classification");
+    }
+    const next = { ...current };
+    if (status) next[dimension] = status;
+    else delete next[dimension];
+    return next;
+  }
+  if (statuses.size > 1) throw new Error("Use Assign by dimension to edit a mixed classification");
+  const [status] = statuses;
+  const next = editTeachingClassification(status ? { status, dimensions } : undefined, edit);
+  const assignments: BloomAssignments = {};
+  if (next.status !== "none") {
+    for (const dimension of next.dimensions) assignments[dimension] = next.status;
+  }
+  return assignments;
 }
 
 export function buildTeachingGraph(input: TeachingClassification & {
@@ -278,18 +310,30 @@ export function moduleSymbolUris(input: {
 
 export function statusBySymbol(
   triples: readonly TripleLike[],
-): Map<string, TeachingStatus> {
-  const map = new Map<string, TeachingStatus>();
+): Map<string, TeachingStatus | "mixed"> {
+  return new Map([...categoriesBySymbol(triples)].map(([uri, categories]) => [
+    uri, categories.size > 1 ? "mixed" : categories.keys().next().value!,
+  ]));
+}
+
+export function categoriesBySymbol(triples: readonly TripleLike[]) {
+  const map = new Map<string, Map<TeachingStatus, Set<BloomDimension>>>();
   for (const triple of triples) {
     const status = statusOfPredicate(triple.predicate);
-    if (status) map.set(triple.object, status);
+    if (!status) continue;
+    const categories = map.get(triple.object) ?? new Map<TeachingStatus, Set<BloomDimension>>();
+    const dimensions = categories.get(status) ?? new Set<BloomDimension>();
+    for (const dimension of triple.dimensions ?? []) dimensions.add(dimension);
+    categories.set(status, dimensions);
+    map.set(triple.object, categories);
   }
   return map;
 }
 
 export type ReviewEntry<B extends TeachingBlock> =
   | { kind: "own"; block: B }
-  | { kind: "referenced"; uri: string; label: string };
+  | { kind: "referenced"; uri: string; label: string }
+  | { kind: "compact"; uri: string; label: string; status: TeachingStatus };
 
 export type ReviewPanel<B extends TeachingBlock> = {
   unclassified: ReviewEntry<B>[];
@@ -328,7 +372,7 @@ export function buildReviewPanel<B extends TeachingBlock>(input: {
   triples: readonly TripleLike[];
   statements: readonly FloDownStatement[];
 }): ReviewPanel<B> {
-  const statuses = statusBySymbol(input.triples);
+  const categories = categoriesBySymbol(input.triples);
   const labels = labelLookup(input.statements, input.blocks);
   const panel: ReviewPanel<B> = {
     unclassified: [],
@@ -338,35 +382,40 @@ export function buildReviewPanel<B extends TeachingBlock>(input: {
   };
 
   const declaredByAnyBlock = new Set<string>();
+  const fullGroups = new Map<string, Set<TeachingStatus>>();
   for (const block of input.blocks) {
     const declared = blockDeclaredSymbols(block);
     declared.forEach((symbol) => declaredByAnyBlock.add(symbol.uri));
     const classified = declared
-      .map((symbol) => statuses.get(symbol.uri))
+      .map((symbol) => TEACHING_STATUSES.find((status) => categories.get(symbol.uri)?.has(status)))
       .find((status): status is TeachingStatus => status !== undefined);
-    if (classified) panel[classified].push({ kind: "own", block });
+    if (classified) {
+      panel[classified].push({ kind: "own", block });
+      for (const symbol of declared) {
+        const groups = fullGroups.get(symbol.uri) ?? new Set<TeachingStatus>();
+        groups.add(classified);
+        fullGroups.set(symbol.uri, groups);
+      }
+    }
     else panel.unclassified.push({ kind: "own", block });
   }
 
-  // Classified symbols, plus symbols the module uses that have no status yet.
-  const candidates = new Map<string, TeachingStatus | null>(statuses);
-  for (const uri of moduleSymbolUris(input)) {
-    if (!candidates.has(uri)) candidates.set(uri, null);
-  }
-  const referenced = [...candidates.entries()]
-    .filter(([uri]) => !declaredByAnyBlock.has(uri))
-    .map(([uri, status]) => ({
-      uri,
-      status,
-      label: labels.get(uri) ?? symbolLabelFromUri(uri),
-    }))
+  const candidates = [...new Set([...categories.keys(), ...moduleSymbolUris(input)])]
+    .map((uri) => ({ uri, label: labels.get(uri) ?? symbolLabelFromUri(uri) }))
     .sort(compareConcepts);
-  for (const item of referenced) {
-    panel[item.status ?? "unclassified"].push({
-      kind: "referenced",
-      uri: item.uri,
-      label: item.label,
-    });
+  for (const symbol of candidates) {
+    const statuses = TEACHING_STATUSES.filter((status) => categories.get(symbol.uri)?.has(status));
+    if (declaredByAnyBlock.has(symbol.uri)) {
+      if (statuses.length > 1) {
+        for (const status of statuses) {
+          if (!fullGroups.get(symbol.uri)?.has(status)) panel[status].push({ kind: "compact", ...symbol, status });
+        }
+      }
+      continue;
+    }
+    const [primary, ...other] = statuses;
+    panel[primary ?? "unclassified"].push({ kind: "referenced", ...symbol });
+    for (const status of other) panel[status].push({ kind: "compact", ...symbol, status });
   }
   return panel;
 }
@@ -377,28 +426,27 @@ export function buildTeachingConcepts(input: {
   triples: readonly TripleLike[];
   statements: readonly FloDownStatement[];
 }): ModuleTeachingConcepts {
-  const statuses = statusBySymbol(input.triples);
+  const categories = categoriesBySymbol(input.triples);
   const labels = labelLookup(input.statements, input.blocks);
   const concepts: ModuleTeachingConcepts = { main: [], anticipated: [], prereq: [] };
   const placed = new Set<string>();
 
   for (const block of input.blocks) {
     for (const symbol of blockDeclaredSymbols(block)) {
-      const status = statuses.get(symbol.uri);
-      if (!status || placed.has(symbol.uri)) continue;
+      if (placed.has(symbol.uri) || !categories.has(symbol.uri)) continue;
       placed.add(symbol.uri);
-      concepts[status].push({ uri: symbol.uri, label: symbol.label });
+      for (const status of categories.get(symbol.uri)!.keys()) {
+        concepts[status].push({ uri: symbol.uri, label: symbol.label });
+      }
     }
   }
 
   const referenced: (ConceptRef & { status: TeachingStatus })[] = [];
-  for (const [uri, status] of statuses) {
+  for (const [uri, groups] of categories) {
     if (placed.has(uri)) continue;
-    referenced.push({
-      uri,
-      status,
-      label: labels.get(uri) ?? symbolLabelFromUri(uri),
-    });
+    for (const status of groups.keys()) {
+      referenced.push({ uri, status, label: labels.get(uri) ?? symbolLabelFromUri(uri) });
+    }
   }
   referenced.sort(compareConcepts);
   for (const item of referenced) {

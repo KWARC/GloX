@@ -2,12 +2,15 @@ import { randomUUID } from "node:crypto";
 import {
   buildTeachingGraph,
   COGNITIVE_DIMENSION,
-  editTeachingClassification,
+  BLOOM_ORDER,
+  editTeachingAssignments,
   PO_SYMBOL,
   projectTeachingGraph,
   statusOfPredicate,
   TEACHING_PREDICATE_VALUES,
-  type SymbolStatus,
+  TEACHING_STATUSES,
+  type BloomAssignments,
+  type TeachingEditInput,
   type TeachingGraphTriple,
 } from "@/lib/moduleTeachingPromise";
 import type { Prisma } from "generated/prisma/client";
@@ -76,24 +79,26 @@ export async function updateModuleTeachingGraph(tx: Prisma.TransactionClient, in
   subject: string;
   symbolUri: string;
   userId: string;
-  edit: { status: SymbolStatus } | { dimension: unknown; selected: unknown };
+  edit: TeachingEditInput;
 }) {
   const { subject, symbolUri, userId, edit } = input;
   const graph = await readModuleTeachingGraph(tx, [subject]);
-  const current = projectTeachingGraph(graph).find((concept) => concept.object === symbolUri);
-  const status = current && statusOfPredicate(current.predicate);
-  const next = editTeachingClassification(
-    current && status ? { status, dimensions: current.dimensions } : undefined,
-    edit,
-  );
+  const current: BloomAssignments = {};
+  for (const concept of projectTeachingGraph(graph)) {
+    if (concept.object !== symbolUri) continue;
+    const status = statusOfPredicate(concept.predicate);
+    if (status) for (const dimension of concept.dimensions) current[dimension] = status;
+  }
+  const next = editTeachingAssignments(current, edit);
   const nodes = graph.filter((row) => row.predicate === PO_SYMBOL && row.object === symbolUri)
     .map((row) => row.subject);
   await deleteModuleTeachingGraph(tx, subject, nodes);
-  const rows = buildTeachingGraph({
-    ...next, subject, symbolUri, makeNode: () => `_:${randomUUID()}`,
-  });
+  const rows = TEACHING_STATUSES.flatMap((status) => buildTeachingGraph({
+    status, dimensions: BLOOM_ORDER.filter((dimension) => next[dimension] === status),
+    subject, symbolUri, makeNode: () => `_:${randomUUID()}`,
+  }));
   if (rows.length > 0) {
     await tx.triple.createMany({ data: rows.map((row) => ({ ...row, updatedById: userId })) });
   }
-  return next;
+  return { assignments: next };
 }

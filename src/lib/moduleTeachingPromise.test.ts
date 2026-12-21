@@ -241,6 +241,28 @@ describe("buildReviewPanel (S-MOD-37, R-MOD-37)", () => {
       "Grenzwert",
     ]);
   });
+
+  it("shows a mixed concept in each assigned group without duplicating its definition", () => {
+    const triples = [
+      { predicate: "hasPreReq", object: STETIGKEIT, dimensions: ["remember"] as const },
+      { predicate: "hasMainConcept", object: STETIGKEIT, dimensions: ["create", "apply"] as const },
+      { predicate: "hasPreReq", object: GRENZWERT, dimensions: ["understand"] as const },
+      { predicate: "hasAnticipatedConcept", object: GRENZWERT, dimensions: ["apply"] as const },
+    ];
+    const input = { blocks: [d1], triples, statements };
+    const panel = buildReviewPanel(input);
+    expect(panel.main).toEqual([{ kind: "own", block: d1 }]);
+    expect(panel.anticipated).toEqual([{ kind: "referenced", uri: GRENZWERT, label: "Grenzwert" }]);
+    expect(panel.prereq).toEqual([
+      { kind: "compact", status: "prereq", uri: GRENZWERT, label: "Grenzwert" },
+      { kind: "compact", status: "prereq", uri: STETIGKEIT, label: "Stetigkeit" },
+    ]);
+    expect(buildTeachingConcepts(input)).toEqual({
+      main: [{ uri: STETIGKEIT, label: "Stetigkeit" }],
+      anticipated: [{ uri: GRENZWERT, label: "Grenzwert" }],
+      prereq: [{ uri: STETIGKEIT, label: "Stetigkeit" }, { uri: GRENZWERT, label: "Grenzwert" }],
+    });
+  });
 });
 
 describe("buildTeachingConcepts (S-MOD-37, R-MOD-40)", () => {

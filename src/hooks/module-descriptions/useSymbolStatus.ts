@@ -35,6 +35,8 @@ export function useSymbolStatus(params: {
       mutation.mutate({ symbolUri, status }),
     setDimension: (symbolUri: string, dimension: BloomDimension, selected: boolean) =>
       mutation.mutate({ symbolUri, dimension, selected }),
+    setDimensionStatus: (symbolUri: string, dimension: BloomDimension, dimensionStatus: SymbolStatus) =>
+      mutation.mutate({ symbolUri, dimension, dimensionStatus }),
     pendingUris,
     error: mutation.error,
   };

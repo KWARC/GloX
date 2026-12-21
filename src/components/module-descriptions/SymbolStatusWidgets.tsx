@@ -3,11 +3,12 @@ import { useSymbolStatus } from "@/hooks/module-descriptions/useSymbolStatus";
 import {
   BLOOM_DIMENSIONS,
   BLOOM_ORDER,
-  statusBySymbol,
+  categoriesBySymbol,
   STATUS_EMOJI,
   SYMBOL_STATUS_LABELS,
   symbolNameFromUri,
   type SymbolStatus,
+  type TeachingStatus,
   type TripleLike,
 } from "@/lib/moduleTeachingPromise";
 import {
@@ -34,8 +35,10 @@ type SymbolStatusWidgetsProps = {
   triples: readonly TripleLike[];
   /** No top margin; for use in place of a card title. */
   inline?: boolean;
-  /** Symbols some definition of this module declares: choosing "none" leaves the concept unclassified. Others are removed. */
+  /** Symbols this module uses retain an Unclassified entry after the last assignment is cleared. */
   ownedUris?: ReadonlySet<string>;
+  /** Scope the trigger to its review section; the dropdown always edits the entire concept. */
+  reviewGroup?: TeachingStatus;
 };
 
 /**
@@ -49,18 +52,21 @@ export function SymbolStatusWidgets({
   triples,
   inline = false,
   ownedUris,
+  reviewGroup,
 }: SymbolStatusWidgetsProps) {
-  const { setStatus, setDimension, pendingUris, error } = useSymbolStatus({
+  const { setStatus, setDimension, setDimensionStatus, pendingUris, error } = useSymbolStatus({
     moduleId,
     moduleDescriptionId,
   });
   const [copiedUri, setCopiedUri] = useState<string | null>(null);
   const [openUri, setOpenUri] = useState<string | null>(null);
-  const statuses = useMemo(() => statusBySymbol(triples), [triples]);
-  const dimensionsBySymbol = useMemo(
-    () => new Map(triples.map(({ object, dimensions }) => [object, dimensions])),
-    [triples],
-  );
+  const [advancedUri, setAdvancedUri] = useState<string | null>(null);
+  const categoriesByUri = useMemo(() => categoriesBySymbol(triples), [triples]);
+
+  function closeDropdown() {
+    setOpenUri(null);
+    setAdvancedUri(null);
+  }
 
   async function copyUri(uri: string) {
     try {
@@ -74,44 +80,53 @@ export function SymbolStatusWidgets({
 
   if (symbols.length === 0) return null;
 
-  // Definienda (declared here, bold) first, then a divider, then symrefs, all in one wrapping row.
   const definienda = symbols.filter((symbol) => symbol.declaredHere);
   const symrefs = symbols.filter((symbol) => !symbol.declaredHere);
 
   function renderSymbol(symbol: WidgetSymbol) {
-    const status = statuses.get(symbol.uri) ?? "none";
+    const categories = [...(categoriesByUri.get(symbol.uri) ?? [])];
+    const [status = "none", dimensions = []] = categories[0] ?? [];
+    const mixed = categories.length > 1;
+    const scoped = reviewGroup && categoriesByUri.get(symbol.uri)?.get(reviewGroup);
+    const advanced = mixed || advancedUri === symbol.uri;
     const pending = pendingUris.includes(symbol.uri);
     const name = symbolNameFromUri(symbol.uri, symbol.label);
-    const dimensions = dimensionsBySymbol.get(symbol.uri) ?? [];
-    const selected = BLOOM_ORDER.filter((dimension) => dimensions.includes(dimension));
+    const selected = BLOOM_ORDER.filter((dimension) => scoped
+      ? scoped.has(dimension)
+      : categories.some(([, group]) => group.has(dimension)));
     const selectionLabel = selected.map((dimension) => BLOOM_DIMENSIONS[dimension].label).join(", ");
+    const breakdown = mixed && categories.map(([category, values]) =>
+      `${SYMBOL_STATUS_LABELS[category]}: ${BLOOM_ORDER.filter((dimension) => values.has(dimension))
+        .map((dimension) => BLOOM_DIMENSIONS[dimension].label).join(", ")}`,
+    ).join("\n");
     const opened = openUri === symbol.uri;
     return (
         <Popover key={symbol.uri} position="bottom-start" withinPortal shadow="md" trapFocus returnFocus
           opened={opened}
-          onChange={(open) => setOpenUri((current) => open ? symbol.uri : current === symbol.uri ? null : current)}
+          onChange={(open) => { if (!open && opened) closeDropdown(); }}
         >
           <Popover.Target>
             <Tooltip
-              label={copiedUri === symbol.uri ? "URI copied" : symbol.uri}
+              label={copiedUri === symbol.uri ? "URI copied" : breakdown ? `${symbol.uri}\n${breakdown}` : symbol.uri}
               disabled={opened}
               withArrow
               openDelay={300}
               multiline
               maw={420}
-              style={{ wordBreak: "break-all" }}
+              style={{ overflowWrap: "anywhere", whiteSpace: "pre-line" }}
             >
               <Button
                 type="button"
-                onClick={() => setOpenUri((current) => current === symbol.uri ? null : symbol.uri)}
+                onClick={() => opened ? closeDropdown() : setOpenUri(symbol.uri)}
                 size={inline ? "compact-md" : "compact-xs"}
                 variant="default"
                 c={inline ? "black" : undefined}
                 fw={inline || symbol.declaredHere ? 700 : 400}
                 px={inline ? 4 : undefined}
                 aria-busy={pending}
-                aria-label={[name, SYMBOL_STATUS_LABELS[status], selectionLabel].filter(Boolean).join(" — ")}
-                leftSection={<span aria-hidden>{STATUS_EMOJI[status]}</span>}
+                aria-label={[name, mixed ? "Mixed" : SYMBOL_STATUS_LABELS[status],
+                  reviewGroup && scoped && mixed ? SYMBOL_STATUS_LABELS[reviewGroup] : "", selectionLabel].filter(Boolean).join(" — ")}
+                leftSection={<span aria-hidden>{reviewGroup && scoped ? STATUS_EMOJI[reviewGroup] : mixed ? "🔀" : STATUS_EMOJI[status]}</span>}
                 rightSection={selected.length > 0 && (
                   <Group gap={2} wrap="nowrap">
                     {selected.map((dimension) => (
@@ -127,40 +142,84 @@ export function SymbolStatusWidgets({
           </Popover.Target>
           <Popover.Dropdown aria-label={`Classification for ${name}`} p="xs">
             <Stack gap={4}>
-              {STATUS_OPTIONS.map((option) => (
-                <Button
-                  key={option}
-                  type="button"
-                  size="compact-sm"
-                  variant={option === status ? "light" : "subtle"}
-                  color={option === status ? "blue" : "gray"}
-                  justify="flex-start"
-                  leftSection={<span aria-hidden>{STATUS_EMOJI[option]}</span>}
-                  aria-pressed={option === status}
-                  disabled={pending}
-                  onClick={() => {
-                    setOpenUri(null);
-                    if (option !== status) setStatus(symbol.uri, option);
-                  }}
-                  fw={option === status ? 700 : 400}
-                >
-                  {option === "none"
-                    ? ownedUris?.has(symbol.uri) ? "Unclassified" : "Remove"
-                    : SYMBOL_STATUS_LABELS[option]}
+              {!advanced && (
+                <>
+                  {STATUS_OPTIONS.map((option) => (
+                    <Button
+                      key={option}
+                      type="button"
+                      size="compact-sm"
+                      variant={option === status ? "light" : "subtle"}
+                      color={option === status ? "blue" : "gray"}
+                      justify="flex-start"
+                      leftSection={<span aria-hidden>{STATUS_EMOJI[option]}</span>}
+                      aria-pressed={option === status}
+                      disabled={pending}
+                      onClick={() => {
+                        closeDropdown();
+                        if (option !== status) setStatus(symbol.uri, option);
+                      }}
+                      fw={option === status ? 700 : 400}
+                    >
+                      {option === "none"
+                        ? ownedUris?.has(symbol.uri) ? "Unclassified" : "Remove"
+                        : SYMBOL_STATUS_LABELS[option]}
+                    </Button>
+                  ))}
+                  <Divider />
+                  <BloomDimensionButtons
+                    concept={name}
+                    dimensions={[...dimensions]}
+                    pending={pending}
+                    unclassified={status === "none"}
+                    onChange={(dimension, checked) => setDimension(symbol.uri, dimension, checked)}
+                  />
+                </>
+              )}
+              {!mixed && (
+                <Button type="button" size="compact-sm" variant="subtle" color="gray"
+                  justify="flex-start" aria-expanded={advanced}
+                  onClick={() => setAdvancedUri(advanced ? null : symbol.uri)}>
+                  {advanced ? "Use simple controls" : "Assign by dimension"}
                 </Button>
-              ))}
-              <Divider />
-              <BloomDimensionButtons
-                concept={name}
-                dimensions={dimensions}
-                pending={pending}
-                unclassified={status === "none"}
-                onChange={(dimension, checked) => setDimension(symbol.uri, dimension, checked)}
-              />
+              )}
+              {advanced && (
+                <Stack gap={4} aria-label="Assign by dimension">
+                  {BLOOM_ORDER.map((dimension) => {
+                    const label = BLOOM_DIMENSIONS[dimension].label;
+                    const assigned = categories.find(([, values]) => values.has(dimension))?.[0] ?? "none";
+                    return (
+                      <Group key={dimension} justify="space-between" gap="xs" wrap="nowrap" role="group" aria-label={label}>
+                        <Text size="xs">{label}</Text>
+                        <Group gap={2} wrap="nowrap">
+                          {STATUS_OPTIONS.map((option) => (
+                            <Tooltip key={option} label={SYMBOL_STATUS_LABELS[option]}>
+                              <Button type="button" size="compact-xs" px={5}
+                                variant={option === assigned ? "light" : "subtle"}
+                                color={option === assigned ? "blue" : "gray"}
+                                aria-label={`${label}: ${SYMBOL_STATUS_LABELS[option]}`}
+                                aria-pressed={option === assigned}
+                                disabled={pending}
+                                onClick={() => {
+                                  if (option !== assigned) {
+                                    setAdvancedUri(symbol.uri);
+                                    setDimensionStatus(symbol.uri, dimension, option);
+                                  }
+                                }}>
+                                <span aria-hidden>{STATUS_EMOJI[option]}</span>
+                              </Button>
+                            </Tooltip>
+                          ))}
+                        </Group>
+                      </Group>
+                    );
+                  })}
+                </Stack>
+              )}
               <Divider />
               <Button type="button" size="compact-sm" variant="subtle" color="gray"
                 justify="flex-start" leftSection={<span aria-hidden>📋</span>} onClick={() => {
-                  setOpenUri(null);
+                  closeDropdown();
                   void copyUri(symbol.uri);
                 }}>
                 Copy URI

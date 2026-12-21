@@ -966,7 +966,13 @@ export const setModuleSymbolStatus = createServerFn({ method: "POST" })
     const userId = await requireCuratorOrAdmin();
     const input = "status" in data
       ? parseSetSymbolStatusInput(data)
-      : { symbolUri: parseModuleSymbolUri(data.symbolUri), dimension: data.dimension, selected: data.selected };
+      : {
+          symbolUri: parseModuleSymbolUri(data.symbolUri),
+          dimension: data.dimension,
+          ...("dimensionStatus" in data
+            ? { dimensionStatus: data.dimensionStatus }
+            : { selected: data.selected }),
+        };
     assertSymbolUri(input);
 
     const next = await prisma.$transaction(async (tx) => {
