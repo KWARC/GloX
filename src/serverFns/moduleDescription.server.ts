@@ -1,3 +1,9 @@
+import {
+  deleteModuleTeachingGraph,
+  lockTeachingModule,
+  readModuleTeachingGraph,
+  updateModuleTeachingGraph,
+} from "@/server/modules/moduleTeachingStore";
 import prisma from "@/lib/prisma";
 import { documentFloDownBlockWhere } from "@/server/floDownBlockProvenance";
 import { currentUser } from "@/server/auth/currentUser";
@@ -21,8 +27,8 @@ import { composeModuleTexInputForExport } from "@/lib/moduleDescriptionTex";
 import {
   assertStatusTarget,
   assertSymbolUri,
+  parseModuleSymbolUri,
   parseSetSymbolStatusInput,
-  predicateForStatus,
 } from "@/server/modules/moduleTeachingGuards";
 import {
   fetchMathHubDefinition,
@@ -33,7 +39,8 @@ import {
   buildTeachingConcepts,
   isTeachingPredicate,
   moduleSubjectUri,
-  TEACHING_PREDICATE_VALUES,
+  projectTeachingGraph,
+  type TeachingEdit,
   type ModuleTeachingConcepts,
 } from "@/lib/moduleTeachingPromise";
 import { selectModuleDescriptionsForBulkTexExport } from "@/lib/moduleDescriptionTexExport";
@@ -122,21 +129,11 @@ async function cleanupOrphanedModuleSymbols(
   return;
 }
 
-type TeachingTriple = { subject: string; predicate: string; object: string };
-
-/** Teaching-promise triples for the given module subjects; allow-listed predicates only (S-MOD-38). */
-async function loadModuleTriples(
-  subjects: readonly string[],
-): Promise<TeachingTriple[]> {
-  if (subjects.length === 0) return [];
-  const rows = await prisma.triple.findMany({
-    where: {
-      subject: { in: [...subjects] },
-      predicate: { in: [...TEACHING_PREDICATE_VALUES] },
-    },
-    select: { subject: true, predicate: true, object: true },
-  });
-  return rows.filter((row) => isTeachingPredicate(row.predicate));
+async function loadModuleTriples(subjects: readonly string[]) {
+  return projectTeachingGraph(await prisma.$transaction(
+    (tx) => readModuleTeachingGraph(tx, subjects),
+    { isolationLevel: "RepeatableRead" },
+  ));
 }
 
 type ModuleDescriptionWithBlocks = Prisma.ModuleDescriptionGetPayload<{
@@ -311,9 +308,10 @@ export const getModuleDescriptionPage = createServerFn({ method: "POST" })
             canonicalRow.lernzieleStatement,
           ),
           definitionBlocks: toTexExportInput(canonicalRow).definitionBlocks,
-          triples: canonicalTriples.map(({ predicate, object }) => ({
+          triples: canonicalTriples.map(({ predicate, object, dimensions }) => ({
             predicate,
             object,
+            dimensions,
           })),
         };
       }
@@ -346,9 +344,10 @@ export const getModuleDescriptionPage = createServerFn({ method: "POST" })
             language: dbRow.language,
             indexStatus: dbRow.indexStatus,
             isFavorite: dbRow.favorites.length > 0,
-            triples: ownTriples.map(({ predicate, object }) => ({
+            triples: ownTriples.map(({ predicate, object, dimensions }) => ({
               predicate,
               object,
+              dimensions,
             })),
             definitionBlocks: dbRow.floDownBlocks.map((block) => ({
               id: block.id,
@@ -648,9 +647,9 @@ export const deleteModuleDescription = createServerFn({ method: "POST" })
 
     await cleanupOrphanedModuleSymbols(row.id);
     await prisma.$transaction(async (tx) => {
-      await tx.triple.deleteMany({
-        where: { subject: moduleSubjectUri(row) },
-      });
+      const current = await lockTeachingModule(tx, row.id);
+      if (!current) throw new Error("Module description not found");
+      await deleteModuleTeachingGraph(tx, moduleSubjectUri(current));
       await tx.moduleDescription.delete({ where: { id: row.id } });
     });
 
@@ -673,7 +672,10 @@ export const resetModuleSemantics = createServerFn({ method: "POST" })
     await cleanupOrphanedModuleSymbols(row.id);
 
     await prisma.$transaction(async (tx) => {
-      await tx.triple.deleteMany({ where: { subject: moduleSubjectUri(row) } });
+      const current = await lockTeachingModule(tx, row.id);
+      if (!current) throw new Error("Module description not found");
+      assertNotDuplicateDescription(current);
+      await deleteModuleTeachingGraph(tx, moduleSubjectUri(current));
       await tx.floDownBlock.deleteMany({
         where: { moduleDescriptionId: row.id },
       });
@@ -753,7 +755,9 @@ export const markModuleDescriptionDuplicate = createServerFn({ method: "POST" })
     await cleanupOrphanedModuleSymbols(row.id);
 
     await prisma.$transaction(async (tx) => {
-      await tx.triple.deleteMany({ where: { subject: moduleSubjectUri(row) } });
+      const current = await lockTeachingModule(tx, row.id);
+      if (!current) throw new Error("Module description not found");
+      await deleteModuleTeachingGraph(tx, moduleSubjectUri(current));
       if (plan.deleteDefinitionBlocks) {
         await tx.floDownBlock.deleteMany({
           where: { moduleDescriptionId: row.id },
@@ -957,57 +961,27 @@ export const getMathHubDefinition = createServerFn({ method: "POST" })
   });
 
 export const setModuleSymbolStatus = createServerFn({ method: "POST" })
-  .inputValidator(
-    (data: {
-      moduleDescriptionId: string;
-      symbolUri: string;
-      status: string;
-    }) => data,
-  )
+  .inputValidator((data: { moduleDescriptionId: string; symbolUri: string } & TeachingEdit) => data)
   .handler(async ({ data }) => {
     const userId = await requireCuratorOrAdmin();
-    const input = parseSetSymbolStatusInput({
-      status: data.status,
-      symbolUri: data.symbolUri,
-    });
+    const input = "status" in data
+      ? parseSetSymbolStatusInput(data)
+      : { symbolUri: parseModuleSymbolUri(data.symbolUri), dimension: data.dimension, selected: data.selected };
+    assertSymbolUri(input);
 
-    const row = await prisma.moduleDescription.findUnique({
-      where: { id: data.moduleDescriptionId },
-      include: {
-        floDownBlocks: {
-          where: { documentId: null },
-          orderBy: { createdAt: "asc" },
-        },
-      },
-    });
-    assertStatusTarget(row);
-    if (!row) throw new Error("Module description not found");
-
-    assertSymbolUri({ status: input.status, symbolUri: input.symbolUri });
-
-    const subject = moduleSubjectUri(row);
-    const predicate = predicateForStatus(input.status);
-    await prisma.$transaction(async (tx) => {
-      await tx.triple.deleteMany({
-        where: {
-          subject,
-          object: input.symbolUri,
-          predicate: { in: [...TEACHING_PREDICATE_VALUES] },
-        },
+    const next = await prisma.$transaction(async (tx) => {
+      const row = await lockTeachingModule(tx, data.moduleDescriptionId);
+      assertStatusTarget(row);
+      if (!row) throw new Error("Module description not found");
+      return updateModuleTeachingGraph(tx, {
+        subject: moduleSubjectUri(row),
+        symbolUri: input.symbolUri,
+        userId,
+        edit: input,
       });
-      if (predicate) {
-        await tx.triple.create({
-          data: {
-            subject,
-            predicate,
-            object: input.symbolUri,
-            updatedById: userId,
-          },
-        });
-      }
     });
 
-    return { ok: true, status: input.status, symbolUri: input.symbolUri };
+    return { ok: true, ...next, symbolUri: input.symbolUri };
   });
 
 export const listModuleDescriptionsForTexExport = createServerFn({ method: "POST" })
@@ -1182,14 +1156,9 @@ export const resolveReferencedConcepts = createServerFn({ method: "POST" })
 export const listTeachingTriplesForExport = createServerFn({ method: "POST" }).handler(
   async () => {
     await requireCuratorOrAdmin();
-    return loadAllTeachingTriples();
+    return prisma.$transaction(
+      (tx) => readModuleTeachingGraph(tx),
+      { isolationLevel: "RepeatableRead" },
+    );
   },
 );
-
-async function loadAllTeachingTriples(): Promise<TeachingTriple[]> {
-  const rows = await prisma.triple.findMany({
-    where: { predicate: { in: [...TEACHING_PREDICATE_VALUES] } },
-    select: { subject: true, predicate: true, object: true },
-  });
-  return rows.filter((row) => isTeachingPredicate(row.predicate));
-}

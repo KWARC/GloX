@@ -8,7 +8,7 @@ import {
 import type { FloDownStatement } from "@/types/floDown.types";
 
 /**
- * Teaching-promise triples (S-MOD-33…S-MOD-37): (module, predicate, symbol).
+ * Teaching-promise triples: a module links to a concept–dimension pair node.
  * Only symbols are classified; a definition block is never classified.
  */
 
@@ -110,7 +110,109 @@ export type ModuleTeachingConcepts = {
   prereq: ConceptRef[];
 };
 
-export type TripleLike = { predicate: string; object: string };
+/** Concept-level projection used by Review and TeX, not the persisted pair graph. */
+export type TripleLike = { predicate: string; object: string; dimensions?: readonly BloomDimension[] };
+
+export const ULO_NAMESPACE = "http://mathhub.info/ulo#";
+export const PO_SYMBOL = `${ULO_NAMESPACE}po-symbol`;
+export const COGNITIVE_DIMENSION = `${ULO_NAMESPACE}cognitive-dimension`;
+export const BLOOM_DIMENSIONS = {
+  remember: { label: "Remember", term: "cd-remember" },
+  understand: { label: "Understand", term: "cd-understand" },
+  apply: { label: "Apply", term: "cd-apply" },
+  analyse: { label: "Analyse", term: "cd-analyze" },
+  evaluate: { label: "Evaluate", term: "cd-evaluate" },
+  create: { label: "Create", term: "cd-create" },
+} as const;
+export type BloomDimension = keyof typeof BLOOM_DIMENSIONS;
+export const BLOOM_ORDER = Object.keys(BLOOM_DIMENSIONS) as BloomDimension[];
+export const DEFAULT_BLOOM_DIMENSION: BloomDimension = "remember";
+
+export type TeachingGraphTriple = { subject: string; predicate: string; object: string };
+export type TeachingClassification = { status: SymbolStatus; dimensions: readonly BloomDimension[] };
+export type TeachingEdit =
+  | { status: SymbolStatus }
+  | { dimension: BloomDimension; selected: boolean };
+
+export function editTeachingClassification(
+  current: TeachingClassification | undefined,
+  edit: { status: SymbolStatus } | { dimension: unknown; selected: unknown },
+): TeachingClassification {
+  if ("status" in edit) {
+    if (edit.status === "none") return { status: "none", dimensions: [] };
+    return {
+      status: edit.status,
+      dimensions: current?.dimensions.length ? current.dimensions : [DEFAULT_BLOOM_DIMENSION],
+    };
+  }
+  const dimension = BLOOM_ORDER.find((value) => value === edit.dimension);
+  if (!dimension || typeof edit.selected !== "boolean") {
+    throw new Error("Invalid Bloom dimension selection");
+  }
+  if (!current || current.status === "none") throw new Error("Concept is not classified");
+  const dimensions = BLOOM_ORDER.filter((value) =>
+    value === dimension ? edit.selected : current.dimensions.includes(value),
+  );
+  if (dimensions.length === 0) throw new Error("Select at least one Bloom dimension");
+  return { status: current.status, dimensions };
+}
+
+export function buildTeachingGraph(input: TeachingClassification & {
+  subject: string;
+  symbolUri: string;
+  makeNode: () => string;
+}): TeachingGraphTriple[] {
+  const { status, subject, symbolUri, dimensions, makeNode } = input;
+  if (status === "none") return [];
+  return BLOOM_ORDER.filter((dimension) => dimensions.includes(dimension)).flatMap((dimension) => {
+    const node = makeNode();
+    return [
+      { subject, predicate: TEACHING_PREDICATES[status], object: node },
+      { subject: node, predicate: PO_SYMBOL, object: symbolUri },
+      { subject: node, predicate: COGNITIVE_DIMENSION, object: `${ULO_NAMESPACE}${BLOOM_DIMENSIONS[dimension].term}` },
+    ];
+  });
+}
+
+export function readTeachingPairs(graph: readonly TeachingGraphTriple[]) {
+  const symbols = new Map<string, Set<string>>();
+  const dimensions = new Map<string, Set<string>>();
+  for (const { subject, predicate, object } of graph) {
+    const index = predicate === PO_SYMBOL ? symbols : predicate === COGNITIVE_DIMENSION ? dimensions : null;
+    if (!index || !subject.startsWith("_:")) continue;
+    const values = index.get(subject) ?? new Set<string>();
+    values.add(object);
+    index.set(subject, values);
+  }
+  return graph.flatMap(({ subject, predicate, object: node }) => {
+    if (!isTeachingPredicate(predicate) || subject.startsWith("_:")) return [];
+    const nodeSymbols = symbols.get(node);
+    const nodeDimensions = dimensions.get(node);
+    if (nodeSymbols?.size !== 1 || nodeDimensions?.size !== 1) return [];
+    const [symbolUri] = nodeSymbols;
+    const [dimensionIri] = nodeDimensions;
+    const dimension = BLOOM_ORDER.find((key) => `${ULO_NAMESPACE}${BLOOM_DIMENSIONS[key].term}` === dimensionIri);
+    if (!dimension) return [];
+    return [{ subject, predicate, node, symbolUri, dimensionIri, dimension }];
+  });
+}
+
+export function projectTeachingGraph(graph: readonly TeachingGraphTriple[]) {
+  const concepts = new Map<string, {
+    subject: string; predicate: TeachingPredicate; object: string; dimensions: BloomDimension[];
+  }>();
+  for (const pair of readTeachingPairs(graph)) {
+    const key = JSON.stringify([pair.subject, pair.predicate, pair.symbolUri]);
+    const concept = concepts.get(key) ?? {
+      subject: pair.subject, predicate: pair.predicate, object: pair.symbolUri, dimensions: [],
+    };
+    if (!concept.dimensions.includes(pair.dimension)) concept.dimensions.push(pair.dimension);
+    concepts.set(key, concept);
+  }
+  return [...concepts.values()].map((concept) => ({
+    ...concept, dimensions: BLOOM_ORDER.filter((dimension) => concept.dimensions.includes(dimension)),
+  }));
+}
 
 export type TeachingBlock = {
   id: string;

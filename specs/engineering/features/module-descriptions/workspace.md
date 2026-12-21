@@ -306,10 +306,10 @@ MUST NOT succeed for Extractor-role users.
 
 #### Domain vocabulary
 
-A **triple** is one row `(subject, predicate, object)`. For this change the **subject** is the
-module's FloDown document URI, the **object** is a symbol URI, and the **predicate** is one of
-`hasMainConcept`, `hasAnticipatedConcept`, `hasPreReq`. A symbol's **status** for a module is the
-predicate of its triple, or *none* when there is no triple. A **declared** symbol is one that a
+A **triple** is one row `(subject, predicate, object)`. A classification edge links the module's
+FloDown document URI to a concept–dimension pair via `hasMainConcept`, `hasAnticipatedConcept`,
+or `hasPreReq`. All classified pairs for one symbol in a module have the same predicate. The
+symbol's **status** is that predicate, or *none* when there are no pairs. A **declared** symbol is one that a
 definition block of this module declares (`declaredSymbolsInfo`, falling back to its definiendum
 URIs). A **referenced** symbol has a triple but is declared by no definition block of this module.
 
@@ -321,6 +321,12 @@ predicate, object])`, and indexes on `(subject, predicate)` and `object`. It MUS
 key to `ModuleDescription` or `FloDownBlock`, and no column of `ModuleDescription`, `FloDownBlock`,
 or any existing table changes. A new migration creates the table; the superseded
 `ModuleDefinitionPlacement` model, enum, and migration MUST NOT exist.
+
+Each selected dimension MUST have a separate, module-owned internal pair node, stored using an
+opaque blank-node ID and exactly two outgoing ULO edges: `ulo:po-symbol` to the unmodified symbol
+IRI and `ulo:cognitive-dimension` to the dimension IRI. The `ulo` namespace is
+`http://mathhub.info/ulo#`; the supported terms are `cd-remember`, `cd-understand`, `cd-apply`,
+`cd-analyze` (UI: Analyse), `cd-evaluate`, and `cd-create`. No schema migration is required.
 
 **Upstream:** R-MOD-36, R-MOD-38
 
@@ -334,24 +340,28 @@ change.
 
 #### Write path
 
-**S-MOD-35 (Event-Driven):** `setModuleSymbolStatus({ moduleDescriptionId, symbolUri, status })`
+**S-MOD-35 (Event-Driven):** `setModuleSymbolStatus` accepts `moduleDescriptionId`, `symbolUri`,
+and either `status` or a dimension edit (`dimension`, `selected`). It
 MUST call `requireCuratorOrAdmin` first, MUST take `updatedById` from the session (never the
 request), and MUST NOT call or reuse the shared FloDown mutation serverFns (BUG-002). It MUST
 reject: an unknown `status` (allowed: `main`, `anticipated`, `prereq`, `none`); an empty
 `symbolUri`; an unknown `moduleDescriptionId`; a module description with `duplicateOfModuleId`
 set; and, for a status other than `none`, a `symbolUri` that is not an absolute http(s) URI
 with an `s` parameter (`assertSymbolUri`). The symbol need not occur in the module: a reviewer may
-classify any symbol reached through a MathHub definition (S-MOD-42). In one transaction it MUST delete the module subject's rows for that symbol
-under every allow-listed predicate and, unless `status` is `none`, create the one new row. It
+classify any symbol reached through a MathHub definition (S-MOD-42). The handler MUST serialize
+updates on the module row, read and replace the symbol's pair graph in one transaction, and reject
+unknown dimensions, edits to unclassified concepts, and removal of the final selected dimension.
+An initial classification selects Remember; a category change retains the dimensions; status
+`none` removes the entire classification graph for that symbol. It
 MUST NOT write `FloDownBlock`, `FloDownBlockVersion`, or `ModuleDescription`. Input checks that
 need no database live in `src/server/modules/moduleTeachingGuards.ts`.
 
 **Upstream:** R-MOD-34, R-MOD-36, R-MOD-38
 
 **S-MOD-36 (Event-Driven):** `deleteModuleDescription`, `resetModuleSemantics`, and
-`markModuleDescriptionDuplicate` MUST delete all `Triple` rows whose subject is that module's
-subject URI in the same transaction as their other writes. Because `Triple` has no foreign key, the
-database does not cascade; omitting this is the defect to test for.
+`markModuleDescriptionDuplicate` MUST use the same module lock as classification edits and delete
+its classification edges and their pair-node ULO edges in the same transaction as their other
+writes. They MUST NOT delete unrelated triples. `Triple` has no module foreign key to cascade this.
 
 **Upstream:** R-MOD-39
 
@@ -374,10 +384,12 @@ declares. A function MUST NOT classify a block, and MUST NOT list in `buildTeach
 
 **Upstream:** R-MOD-35, R-MOD-36, R-MOD-37, R-MOD-40
 
-**S-MOD-38 (Ubiquitous):** `getModuleDescriptionPage` MUST include `triples` (`{ predicate,
-object }[]` for the module's own subject) on `moduleDescription`, and, for a duplicate, the
-canonical row's `definitionBlocks` and `triples` in `canonical`. The handler MUST load the rows
-with the allow-listed predicates only. The superseded `placement`, `knownFromModuleTitles`, and
+**S-MOD-38 (Ubiquitous):** `getModuleDescriptionPage` MUST include the concept projection
+`triples` (`{ predicate, object, dimensions }[]`, with the symbol URI as `object`) on
+`moduleDescription`, and the canonical row's `definitionBlocks` and `triples` in `canonical` for a
+duplicate. The handler MUST read only the classification edges and their ULO child edges in a
+consistent snapshot, and project complete pairs to one concept record with a dimension set. The
+superseded `placement`, `knownFromModuleTitles`, and
 `setModuleDefinitionPlacement` MUST NOT exist.
 
 **Upstream:** R-MOD-35, R-MOD-37, R-MOD-41
@@ -401,11 +413,13 @@ before this feature (flat definitions list; no widgets; no classification UI). I
   symbols as referenced-style cards (same card, widget and MathHub definition as other referenced concepts). Definition cards are read-only (FTML preview plus widgets from `blockSymbols`,
   declared symbols first and in bold); referenced entries render as read-only cards (label, muted
   "referenced, not owned by this module", **Remove** that calls the same serverFn with `none`).
-- A **symbol widget** (`SymbolStatusWidgets`) is one subtle button per symbol showing the label and
-  the status emoji; hovering shows the symbol URI; clicking opens a menu with the four statuses
-  (emoji and name) and **Copy URI**. Choosing a status calls `setModuleSymbolStatus` and
-  invalidates `["module-description", moduleId]`. Widgets of the same symbol read the same
-  `statusBySymbol` map.
+- A **symbol widget** (`SymbolStatusWidgets`) is one compact, outlined button per symbol showing
+  the status emoji, concept name, then selected Bloom icons. Hovering shows the symbol URI. Its
+  dropdown offers the four statuses, a separate row of six ALeA Bloom toggles with hover and
+  accessible labels, and **Copy URI**. Dimension edits keep the dropdown open and are unavailable
+  for unclassified concepts. Status and dimension edits call `setModuleSymbolStatus` and
+  invalidate `["module-description", moduleId]`. All widgets for the same symbol read the same
+  module query data, including widgets inside MathHub definitions.
 - A referenced concept that exists on MathHub shows its definition(s) (**S-MOD-42**).
 
 **S-MOD-42 (Event-Driven):** WHILE a referenced concept exists on MathHub, `ModuleReviewPanel`
@@ -428,6 +442,9 @@ for symrefs.
 **Upstream:** R-MOD-33, R-MOD-34, R-MOD-35, R-MOD-37, R-MOD-38
 
 ## Operations
+
+- Bloom pair graph cutover: the operator clears the legacy rows from `Triple` in every target
+  database before deploying this change. There is no backfill or automatic deletion.
 
 - Catalog duplicate index: after catalog refresh, operators regenerate `MODULES_DIR/duplicates.json`
   with `pnpm detect:module-duplicates -- --write-index`. The running app **reads** that file; it does
@@ -469,11 +486,11 @@ for symrefs.
 | S-MOD-29 | R-MOD-26 | `moduleDescriptionFavorite.test.ts` — cascade on `moduleDescription` FK (integration waived) |
 | S-MOD-33 | R-MOD-36, R-MOD-38 | `moduleTeaching.test.ts` — Triple columns, unique, indexes, no module/block FK, migration, superseded model absent |
 | S-MOD-34 | R-MOD-36 | `moduleTeachingPromise.test.ts` — subject URI, predicate allow-list |
-| S-MOD-35 | R-MOD-34, R-MOD-36, R-MOD-38 | `moduleTeachingGuards.test.ts`; `moduleTeaching.test.ts` — `requireCuratorOrAdmin` first, transaction, no shared mutations, no block/version writes. Live Extractor rejection: Gap (no auth harness) |
-| S-MOD-36 | R-MOD-39 | `moduleTeaching.test.ts` — delete / reset / mark delete triples in their transaction |
+| S-MOD-35 | R-MOD-34, R-MOD-36, R-MOD-38 | `moduleTeachingGuards.test.ts`, `moduleTeaching.test.ts`, `moduleTeachingGraph.test.ts`, `moduleTeachingStore.test.ts` — guards, transaction wiring and dimension transitions. Live PostgreSQL/auth: Gap |
+| S-MOD-36 | R-MOD-39 | `moduleTeaching.test.ts`, `moduleTeachingStore.test.ts` — shared lifecycle lock wiring and cleanup preserves unrelated rows |
 | S-MOD-37 | R-MOD-35, R-MOD-36, R-MOD-37 | `moduleTeachingPromise.test.ts` — symbols, status map, review groups, concepts |
 | S-MOD-38 | R-MOD-35, R-MOD-37, R-MOD-41 | `moduleTeaching.test.ts` — page payload contract |
-| S-MOD-39 | R-MOD-33, R-MOD-34, R-MOD-35, R-MOD-37, R-MOD-38 | Gap (no component runner); `renderFooter` optional, Extract components unchanged |
+| S-MOD-39 | R-MOD-33, R-MOD-34, R-MOD-35, R-MOD-37, R-MOD-38 | `SymbolStatusWidgets.test.tsx`, `BloomDimensionButtons.test.tsx` — icon order, dropdown interaction and dimension toggles. Signed-in browser: Gap |
 | S-MOD-42 | R-MOD-37 | `mathhubDefinition.test.ts` — URI checks, IRI encoding, ordering, symbols from a real fragment, srcdoc. Network calls and viewer UI: Gap |
 
 ## Open documentation gaps

@@ -211,13 +211,18 @@ that is not marked as a duplicate, the system MUST show, below each of Title, In
 und Kompetenzen and below each definition, one widget per symbol that the text uses or the
 definition declares, MUST show in each widget the symbol's current status for this module (none,
 main concept, anticipated concept, or prerequisite), and MUST let the reviewer change that status.
-All widgets for the same symbol MUST show the same status.
+All widgets for the same symbol MUST show the same status and Bloom dimension selection.
+WHILE the concept is classified, the widget MUST show the status icon before the concept name
+and selected Bloom icons after it. WHEN the reviewer opens the classification dropdown, it MUST
+show the six Bloom buttons in a separate row with hover labels and accessible names. The buttons
+MUST be individually selectable for classified concepts.
 
 **R-MOD-36 (Event-Driven):** WHEN a Curator or Admin sets a symbol's status to main concept,
-anticipated concept, or prerequisite, the system MUST persist exactly one statement "this module
-teaches this symbol as …" for that module and symbol, replacing any earlier status for that pair;
-WHEN the status is set to none, the system MUST remove it. Only symbols are classified; a
-definition itself is never classified.
+anticipated concept, or prerequisite for the first time, the system MUST select Remember.
+WHILE classified, each symbol MUST have exactly one category in the module and at least one
+selected Bloom dimension. WHEN the reviewer changes category, the system MUST retain the
+selected dimensions. WHEN the reviewer clears the classification, the system MUST clear its
+dimensions too. Only symbols are classified; a definition itself is never classified.
 
 **R-MOD-37 (State-Driven):** WHILE in Review mode, the system MUST present the right panel in
 four always-visible groups — definitions with no classified symbol, together with the symbols
@@ -238,7 +243,8 @@ statement, version history, or status, and MUST NOT change the behaviour of any 
 definition control in Extract mode.
 
 **R-MOD-39 (Event-Driven):** WHEN a module description is deleted, its semantics are reset, or it
-is marked as a duplicate, the system MUST NOT retain any symbol status for that module.
+is marked as a duplicate, the system MUST NOT retain any symbol status or Bloom selection for
+that module.
 
 **R-MOD-40 (Event-Driven):** WHEN a Curator or Admin exports or previews a module description, the
 module TeX MUST contain, below the existing Title, Inhalt, and Lernziele und Kompetenzen sections,
@@ -250,6 +256,11 @@ with no status MUST NOT appear. Definition TeX files and their names MUST remain
 **R-MOD-41 (Event-Driven):** WHEN a Curator or Admin exports or previews a module description that
 is marked as a duplicate, the three added sections MUST be those of the **canonical** description;
 the Title and file name remain the duplicate's own (**R-MOD-23** otherwise unchanged).
+
+**R-MOD-42 (Event-Driven):** WHEN a Curator or Admin downloads HEO RDF, the system MUST
+represent each classified concept–dimension pair as a MathHub-compatible blank node, and MUST
+link the teaching promise to every Main or Anticipated pair and no Prerequisite pair. The export
+MUST NOT emit a boolean teaching promise.
 
 ### Binding operator / compliance promises
 
@@ -338,6 +349,7 @@ semantics can pollute the MathHub archive path.
 | R-MOD-39 | `workspace.md` S-MOD-36 |
 | R-MOD-40 | `export.md` S-MOD-40 |
 | R-MOD-41 | `export.md` S-MOD-41 |
+| R-MOD-42 | `export.md` S-MOD-43 |
 
 ## Related docs
 

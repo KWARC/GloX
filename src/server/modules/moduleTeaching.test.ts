@@ -81,11 +81,9 @@ describe("setModuleSymbolStatus (S-MOD-35, R-MOD-34, R-MOD-36)", () => {
     expect(slice).toMatch(/assertSymbolUri/);
   });
 
-  it("replaces the symbol's triple in one transaction", () => {
+  it("locks the module and replaces the symbol's graph in the same transaction", () => {
     const slice = serverFnSlice("setModuleSymbolStatus");
-    expect(slice).toMatch(/\$transaction/);
-    expect(slice).toMatch(/triple\.deleteMany/);
-    expect(slice).toMatch(/triple\.create/);
+    expect(slice).toMatch(/\$transaction[\s\S]*lockTeachingModule\(tx,[\s\S]*assertStatusTarget\(row\)[\s\S]*updateModuleTeachingGraph\(tx,/);
     expect(slice).toMatch(/moduleSubjectUri/);
   });
 
@@ -112,9 +110,8 @@ describe("triples are removed with the module's semantics (S-MOD-36, R-MOD-39)",
     it(`${name} deletes the module's triples in its transaction`, () => {
       const slice = serverFnSlice(name);
       expect(slice).toMatch(/\$transaction/);
-      expect(slice).toMatch(/triple\.deleteMany/);
+      expect(slice).toMatch(/\$transaction[\s\S]*lockTeachingModule\(tx,[\s\S]*deleteModuleTeachingGraph\(tx,/);
       expect(slice).toMatch(/moduleSubjectUri/);
-      expect(slice.indexOf("$transaction")).toBeLessThan(slice.indexOf("triple.deleteMany"));
     });
   }
 });
@@ -137,5 +134,11 @@ describe("page and export payloads (S-MOD-38, S-MOD-41)", () => {
     expect(slice).toMatch(/requireCuratorOrAdmin/);
     expect(slice).toMatch(/triple\.findMany|loadModuleTriples/);
     expect(slice).toMatch(/buildTeachingConcepts/);
+  });
+
+  it("restricts RDF download and reads both graph levels in one snapshot", () => {
+    const slice = serverFnSlice("listTeachingTriplesForExport");
+    expect(slice).toMatch(/requireCuratorOrAdmin\(\)[\s\S]*\$transaction[\s\S]*readModuleTeachingGraph\(tx\)/);
+    expect(slice).toContain('"RepeatableRead"');
   });
 });

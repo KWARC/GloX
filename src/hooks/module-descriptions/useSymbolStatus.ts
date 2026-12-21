@@ -1,6 +1,8 @@
-import type { SymbolStatus } from "@/lib/moduleTeachingPromise";
+import type { BloomDimension, SymbolStatus, TeachingEdit } from "@/lib/moduleTeachingPromise";
 import { setModuleSymbolStatus } from "@/serverFns/moduleDescription.server";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
+
+type TeachingMutationInput = TeachingEdit & { symbolUri: string };
 
 /** Sets one symbol's status for a module (Review mode); refreshes the module page afterwards. */
 export function useSymbolStatus(params: {
@@ -8,13 +10,14 @@ export function useSymbolStatus(params: {
   moduleDescriptionId: string;
 }) {
   const queryClient = useQueryClient();
+  const mutationKey = ["module-symbol-status", params.moduleDescriptionId];
   const mutation = useMutation({
-    mutationFn: (input: { symbolUri: string; status: SymbolStatus }) =>
+    mutationKey,
+    mutationFn: (input: TeachingMutationInput) =>
       setModuleSymbolStatus({
         data: {
+          ...input,
           moduleDescriptionId: params.moduleDescriptionId,
-          symbolUri: input.symbolUri,
-          status: input.status,
         },
       }),
     onSuccess: () =>
@@ -22,11 +25,17 @@ export function useSymbolStatus(params: {
         queryKey: ["module-description", params.moduleId],
       }),
   });
+  const pendingUris = useMutationState({
+    filters: { mutationKey, exact: true, status: "pending" },
+    select: (entry) => (entry.state.variables as TeachingMutationInput | undefined)?.symbolUri,
+  });
 
   return {
     setStatus: (symbolUri: string, status: SymbolStatus) =>
       mutation.mutate({ symbolUri, status }),
-    pendingSymbolUri: mutation.isPending ? mutation.variables?.symbolUri : undefined,
-    error: mutation.error as Error | null,
+    setDimension: (symbolUri: string, dimension: BloomDimension, selected: boolean) =>
+      mutation.mutate({ symbolUri, dimension, selected }),
+    pendingUris,
+    error: mutation.error,
   };
 }

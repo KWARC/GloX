@@ -115,10 +115,9 @@ model ModuleDescriptionFavorite {
   @@index([moduleDescriptionId])
 }
 
-/// Generic subject-predicate-object statement. v1 use: a module's teaching promise, where `subject` is the
-/// module's FloDown document URI, `predicate` one of hasMainConcept / hasAnticipatedConcept / hasPreReq
-/// (allow-listed in code, not an enum), and `object` a symbol URI. Deliberately no foreign keys: the
-/// serverFns that delete, reset, or mark a module duplicate remove its rows.
+/// Generic subject-predicate-object statement. Module classifications link a FloDown document URI
+/// to an internal pair node; two ULO edges link the node to its symbol and Bloom dimension IRIs.
+/// No module or block foreign key: module lifecycle transactions remove both levels of the graph.
 model Triple {
   id String @id @default(uuid())
 

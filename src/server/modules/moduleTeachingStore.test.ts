@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest";
+import type { Prisma } from "generated/prisma/client";
+import { buildHeoTurtle } from "@/lib/moduleHeoRdf";
+import { buildTeachingGraph, projectTeachingGraph, type TeachingGraphTriple } from "@/lib/moduleTeachingPromise";
+import { deleteModuleTeachingGraph, readModuleTeachingGraph, updateModuleTeachingGraph } from "./moduleTeachingStore";
+
+type FieldFilter = string | { in?: readonly string[]; startsWith?: string };
+type Filter = Partial<Record<keyof TeachingGraphTriple, FieldFilter>> & { OR?: Filter[] };
+type StoredTriple = TeachingGraphTriple & { updatedById?: string };
+
+// In-memory adapter for the Prisma boundary; the service's graph and query logic run unmocked.
+function fixture(initial: StoredTriple[]) {
+  let rows = [...initial];
+  const keys = ["subject", "predicate", "object"] as const;
+  const matches = (row: StoredTriple, filter: Filter): boolean =>
+    (!filter.OR || filter.OR.some((part) => matches(row, part))) &&
+    keys.every((key) => {
+      const field = filter[key];
+      if (typeof field === "string") return row[key] === field;
+      return (!field?.in || field.in.includes(row[key])) &&
+        (!field?.startsWith || row[key].startsWith(field.startsWith));
+    });
+  const triple = {
+    findMany: async ({ where }: { where: Filter }) => rows.filter((row) => matches(row, where)),
+    deleteMany: async ({ where }: { where: Filter }) => { rows = rows.filter((row) => !matches(row, where)); },
+    createMany: async ({ data }: { data: StoredTriple[] }) => { rows.push(...data); },
+  };
+  return { tx: { triple } as unknown as Prisma.TransactionClient, rows: () => rows };
+}
+
+describe("teaching graph persistence", () => {
+  it("round-trips edits and clears only the targeted pair graph", async () => {
+    const subject = "https://example.org/module";
+    const symbolUri = "https://example.org/?m=m&s=concept";
+    const unrelated = [
+      { subject, object: symbolUri, predicate: "unrelated" },
+      ...buildTeachingGraph({
+        subject: `${subject}/other`, symbolUri, status: "main", dimensions: ["apply"],
+        makeNode: () => "_:other",
+      }),
+    ];
+    const { tx, rows } = fixture(unrelated);
+    const input = { subject, symbolUri, userId: "curator" };
+    await updateModuleTeachingGraph(tx, { ...input, edit: { status: "main" } });
+    await updateModuleTeachingGraph(tx, { ...input, edit: { dimension: "create", selected: true } });
+    await updateModuleTeachingGraph(tx, { ...input, edit: { status: "prereq" } });
+
+    const graph = await readModuleTeachingGraph(tx, [subject]);
+    expect(graph).toHaveLength(6);
+    expect(rows()).toHaveLength(unrelated.length + 6);
+    expect(rows().filter((row) => row.updatedById === "curator")).toHaveLength(6);
+    expect(projectTeachingGraph(graph)).toEqual([
+      { subject, object: symbolUri, predicate: "hasPreReq", dimensions: ["remember", "create"] },
+    ]);
+    expect(buildHeoTurtle(graph)).not.toContain("teachingPromise");
+
+    await updateModuleTeachingGraph(tx, { ...input, edit: { status: "none" } });
+    expect(rows()).toEqual(unrelated);
+    await updateModuleTeachingGraph(tx, { ...input, edit: { status: "anticipated" } });
+    expect(projectTeachingGraph(await readModuleTeachingGraph(tx, [subject]))[0]?.dimensions).toEqual(["remember"]);
+    await deleteModuleTeachingGraph(tx, subject);
+    expect(rows()).toEqual(unrelated);
+  });
+});

@@ -130,11 +130,23 @@ builder output.
 **S-MOD-41 (Event-Driven):** `composeModuleTexInputForExport` for a duplicate MUST keep
 `definitionBlocks` empty and MUST take `concepts` from the canonical input. The page payload
 (`canonical.triples`, `canonical.definitionBlocks`) and `listModuleDescriptionsForTexExport` MUST
-supply the canonical's concepts (built with `buildTeachingConcepts`); `listModuleDescriptionsForTexExport`
-MUST load triples for all exported subjects in one query and MUST keep calling
-`requireCuratorOrAdmin`.
+supply the canonical's concepts (built with `buildTeachingConcepts`). The bulk handler MUST load
+classification and ULO child edges in batches from a consistent snapshot, project one entry per
+concept regardless of the number of dimensions, and keep calling `requireCuratorOrAdmin`.
 
 **Upstream:** R-MOD-41, R-MOD-23
+
+**S-MOD-43 (Event-Driven):** WHEN a Curator or Admin downloads HEO RDF,
+`listTeachingTriplesForExport` MUST enforce `requireCuratorOrAdmin` and load classification
+edges with their two ULO child edges in a consistent snapshot. `buildHeoTurtle` MUST emit
+complete pairs as Turtle blank nodes using file-scoped labels. Keep
+`http://mathhub.info/ontology/heo#` and `hasMainConcept`, `hasAnticipatedConcept`, and `hasPreReq`.
+Each pair MUST link to its symbol with `ulo:po-symbol` and to its dimension with
+`ulo:cognitive-dimension`. Export-only `heo:teachingPromise` MUST link to the same Main and
+Anticipated pair nodes, not to Prerequisite nodes or a boolean. Neither the pair graph nor
+the derived teaching-promise links change the sTeX output.
+
+**Upstream:** R-MOD-42
 
 ## Test mapping
 
@@ -144,6 +156,7 @@ MUST load triples for all exported subjects in one query and MUST keep calling
 | S-MOD-12 | R-MOD-12 | Gap (WASM serialize) |
 | S-MOD-40 | R-MOD-40 | `moduleDescriptionTex.sections.test.ts` — heading order, always present, symref paragraphs, definition files unchanged |
 | S-MOD-41 | R-MOD-41 | `moduleDescriptionTex.sections.test.ts` — canonical concepts, own Title, no definition files; `moduleTeaching.test.ts` — export payload contract |
+| S-MOD-43 | R-MOD-42 | `moduleHeoRdf.test.ts` — parsed Turtle, ULO edges, shared blank nodes, and prerequisite exclusion; `moduleTeaching.test.ts` — export role gate and snapshot wiring |
 | S-MOD-23 | R-MOD-23 | `moduleDescriptionTex.duplicate.test.ts` — alias Title from catalog; Inhalt from canonical |
 | S-MOD-24 | R-MOD-24 | `moduleDescriptionBulkExport.test.ts` — null vs one status, favorites not dropped, duplicate composed from an out-of-filter canonical; empty set throws. `moduleDescriptionTex.duplicate.test.ts` — zip names include alias and canonical module files; duplicate-only selection omits definition files |
 | S-MOD-32 | R-MOD-32 | `moduleDescriptionBulkExport.test.ts` — four labels, no count. Extractor button visibility: Gap (no page test) |

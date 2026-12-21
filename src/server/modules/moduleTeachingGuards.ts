@@ -17,9 +17,13 @@ export function parseSetSymbolStatusInput(input: {
   if (status !== "none" && !(TEACHING_STATUSES as readonly string[]).includes(status)) {
     throw new Error(`Unknown status: ${status}`);
   }
-  const symbolUri = typeof input.symbolUri === "string" ? input.symbolUri.trim() : "";
+  return { status: status as SymbolStatus, symbolUri: parseModuleSymbolUri(input.symbolUri) };
+}
+
+export function parseModuleSymbolUri(value: unknown): string {
+  const symbolUri = typeof value === "string" ? value.trim() : "";
   if (!symbolUri) throw new Error("Symbol URI is required");
-  return { status: status as SymbolStatus, symbolUri };
+  return symbolUri;
 }
 
 export function predicateForStatus(status: SymbolStatus): TeachingPredicate | null {
@@ -39,7 +43,7 @@ export function assertStatusTarget(
  * parameter). The symbol need not occur in this module: a reviewer may classify any symbol reached
  * through a MathHub definition. `none` is always allowed, so a stale concept can be removed.
  */
-export function assertSymbolUri(params: { status: SymbolStatus; symbolUri: string }): void {
+export function assertSymbolUri(params: { status?: SymbolStatus; symbolUri: string }): void {
   if (params.status === "none") return;
   if (!isSymbolUri(params.symbolUri)) throw new Error("Not a valid symbol URI");
 }

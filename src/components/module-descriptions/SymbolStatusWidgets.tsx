@@ -1,5 +1,8 @@
+import { BloomDimensionButtons } from "@/components/module-descriptions/BloomDimensionButtons";
 import { useSymbolStatus } from "@/hooks/module-descriptions/useSymbolStatus";
 import {
+  BLOOM_DIMENSIONS,
+  BLOOM_ORDER,
   statusBySymbol,
   STATUS_EMOJI,
   SYMBOL_STATUS_LABELS,
@@ -11,8 +14,10 @@ import {
   Alert,
   Box,
   Button,
+  Divider,
   Group,
-  Menu,
+  Popover,
+  Stack,
   Text,
   Tooltip,
 } from "@mantine/core";
@@ -34,8 +39,8 @@ type SymbolStatusWidgetsProps = {
 };
 
 /**
- * One small button per symbol (Review mode): concept name plus the status emoji.
- * Clicking opens a menu with the four statuses.
+ * One button per symbol, with selected dimensions and status around the concept name.
+ * Editing controls live in its dropdown.
  */
 export function SymbolStatusWidgets({
   moduleId,
@@ -45,12 +50,17 @@ export function SymbolStatusWidgets({
   inline = false,
   ownedUris,
 }: SymbolStatusWidgetsProps) {
-  const { setStatus, pendingSymbolUri, error } = useSymbolStatus({
+  const { setStatus, setDimension, pendingUris, error } = useSymbolStatus({
     moduleId,
     moduleDescriptionId,
   });
   const [copiedUri, setCopiedUri] = useState<string | null>(null);
+  const [openUri, setOpenUri] = useState<string | null>(null);
   const statuses = useMemo(() => statusBySymbol(triples), [triples]);
+  const dimensionsBySymbol = useMemo(
+    () => new Map(triples.map(({ object, dimensions }) => [object, dimensions])),
+    [triples],
+  );
 
   async function copyUri(uri: string) {
     try {
@@ -70,11 +80,21 @@ export function SymbolStatusWidgets({
 
   function renderSymbol(symbol: WidgetSymbol) {
     const status = statuses.get(symbol.uri) ?? "none";
+    const pending = pendingUris.includes(symbol.uri);
+    const name = symbolNameFromUri(symbol.uri, symbol.label);
+    const dimensions = dimensionsBySymbol.get(symbol.uri) ?? [];
+    const selected = BLOOM_ORDER.filter((dimension) => dimensions.includes(dimension));
+    const selectionLabel = selected.map((dimension) => BLOOM_DIMENSIONS[dimension].label).join(", ");
+    const opened = openUri === symbol.uri;
     return (
-        <Menu key={symbol.uri} position="bottom-start" withinPortal shadow="md">
-          <Menu.Target>
+        <Popover key={symbol.uri} position="bottom-start" withinPortal shadow="md" trapFocus returnFocus
+          opened={opened}
+          onChange={(open) => setOpenUri((current) => open ? symbol.uri : current === symbol.uri ? null : current)}
+        >
+          <Popover.Target>
             <Tooltip
               label={copiedUri === symbol.uri ? "URI copied" : symbol.uri}
+              disabled={opened}
               withArrow
               openDelay={300}
               multiline
@@ -82,43 +102,72 @@ export function SymbolStatusWidgets({
               style={{ wordBreak: "break-all" }}
             >
               <Button
+                type="button"
+                onClick={() => setOpenUri((current) => current === symbol.uri ? null : symbol.uri)}
                 size={inline ? "compact-md" : "compact-xs"}
-                variant="subtle"
-                color={inline ? "dark" : "gray"}
+                variant="default"
                 c={inline ? "black" : undefined}
                 fw={inline || symbol.declaredHere ? 700 : 400}
                 px={inline ? 4 : undefined}
-                loading={pendingSymbolUri === symbol.uri}
+                aria-busy={pending}
+                aria-label={[name, SYMBOL_STATUS_LABELS[status], selectionLabel].filter(Boolean).join(" — ")}
+                leftSection={<span aria-hidden>{STATUS_EMOJI[status]}</span>}
+                rightSection={selected.length > 0 && (
+                  <Group gap={2} wrap="nowrap">
+                    {selected.map((dimension) => (
+                      <img key={dimension} src={`/bloom-dimensions/${BLOOM_DIMENSIONS[dimension].label}.svg`}
+                        alt="" width={12} height={12} />
+                    ))}
+                  </Group>
+                )}
               >
-                {symbolNameFromUri(symbol.uri, symbol.label)} {STATUS_EMOJI[status]}
+                {name}
               </Button>
             </Tooltip>
-          </Menu.Target>
-          <Menu.Dropdown>
-            {STATUS_OPTIONS.map((option) => (
-              <Menu.Item
-                key={option}
-                onClick={() => setStatus(symbol.uri, option)}
-                fw={option === status ? 700 : 400}
-              >
-                <Text size="sm" component="span">
-                  {STATUS_EMOJI[option]}{" "}
+          </Popover.Target>
+          <Popover.Dropdown aria-label={`Classification for ${name}`} p="xs">
+            <Stack gap={4}>
+              {STATUS_OPTIONS.map((option) => (
+                <Button
+                  key={option}
+                  type="button"
+                  size="compact-sm"
+                  variant={option === status ? "light" : "subtle"}
+                  color={option === status ? "blue" : "gray"}
+                  justify="flex-start"
+                  leftSection={<span aria-hidden>{STATUS_EMOJI[option]}</span>}
+                  aria-pressed={option === status}
+                  disabled={pending}
+                  onClick={() => {
+                    setOpenUri(null);
+                    if (option !== status) setStatus(symbol.uri, option);
+                  }}
+                  fw={option === status ? 700 : 400}
+                >
                   {option === "none"
-                    ? ownedUris?.has(symbol.uri)
-                      ? "Unclassified"
-                      : "Remove"
+                    ? ownedUris?.has(symbol.uri) ? "Unclassified" : "Remove"
                     : SYMBOL_STATUS_LABELS[option]}
-                </Text>
-              </Menu.Item>
-            ))}
-            <Menu.Divider />
-            <Menu.Item onClick={() => void copyUri(symbol.uri)}>
-              <Text size="sm" component="span">
-                📋 Copy URI
-              </Text>
-            </Menu.Item>
-          </Menu.Dropdown>
-        </Menu>
+                </Button>
+              ))}
+              <Divider />
+              <BloomDimensionButtons
+                concept={name}
+                dimensions={dimensions}
+                pending={pending}
+                unclassified={status === "none"}
+                onChange={(dimension, checked) => setDimension(symbol.uri, dimension, checked)}
+              />
+              <Divider />
+              <Button type="button" size="compact-sm" variant="subtle" color="gray"
+                justify="flex-start" leftSection={<span aria-hidden>📋</span>} onClick={() => {
+                  setOpenUri(null);
+                  void copyUri(symbol.uri);
+                }}>
+                Copy URI
+              </Button>
+            </Stack>
+          </Popover.Dropdown>
+        </Popover>
     );
   }
 
