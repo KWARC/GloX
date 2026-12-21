@@ -341,18 +341,22 @@ change.
 #### Write path
 
 **S-MOD-35 (Event-Driven):** `setModuleSymbolStatus` accepts `moduleDescriptionId`, `symbolUri`,
-and either `status` or a dimension edit (`dimension`, `selected`). It
+and either `status`, a dimension toggle (`dimension`, `selected`), or a per-dimension category
+(`dimension`, `dimensionStatus`). It
 MUST call `requireCuratorOrAdmin` first, MUST take `updatedById` from the session (never the
 request), and MUST NOT call or reuse the shared FloDown mutation serverFns (BUG-002). It MUST
-reject: an unknown `status` (allowed: `main`, `anticipated`, `prereq`, `none`); an empty
-`symbolUri`; an unknown `moduleDescriptionId`; a module description with `duplicateOfModuleId`
-set; and, for a status other than `none`, a `symbolUri` that is not an absolute http(s) URI
-with an `s` parameter (`assertSymbolUri`). The symbol need not occur in the module: a reviewer may
-classify any symbol reached through a MathHub definition (S-MOD-42). The handler MUST serialize
-updates on the module row, read and replace the symbol's pair graph in one transaction, and reject
-unknown dimensions, edits to unclassified concepts, and removal of the final selected dimension.
-An initial classification selects Remember; a category change retains the dimensions; status
-`none` removes the entire classification graph for that symbol. It
+reject: an unknown `status` or `dimensionStatus` (allowed: `main`, `anticipated`, `prereq`, `none`);
+an empty `symbolUri`; an unknown `moduleDescriptionId`; a module description with
+`duplicateOfModuleId` set; and, for a status other than `none`, a `symbolUri` that is not an
+absolute http(s) URI with an `s` parameter (`assertSymbolUri`). The symbol need not occur in the
+module: a reviewer may classify any symbol reached through a MathHub definition (S-MOD-42). The
+handler MUST serialize updates on the module row, read every pair of the symbol, apply the edit, and
+replace its pair graph in one transaction. It MUST reject unknown dimensions and, while the symbol's
+dimensions span categories, any `status` or toggle edit that would rewrite every dimension
+(`Assign by dimension` is required); a per-dimension `none` MAY clear the final pair. It MUST
+reject removing the final selected dimension through a toggle. An initial classification selects
+Remember; a category change on a uniform concept retains the dimensions; status `none` removes the
+entire classification graph for that symbol. It
 MUST NOT write `FloDownBlock`, `FloDownBlockVersion`, or `ModuleDescription`. Input checks that
 need no database live in `src/server/modules/moduleTeachingGuards.ts`.
 
@@ -371,16 +375,21 @@ writes. They MUST NOT delete unrelated triples. `Triple` has no module foreign k
 both the workspace and the TeX export: the predicate allow-list and status mapping; subject-URI
 building; `statementSymbols(statement)` (unique symref and definiendum URIs, with the first text
 seen as label); `blockSymbols(block)` (declared symbols first, flagged `declaredHere`, then the
-statement's other symbols); `statusBySymbol(triples)`; `buildReviewPanel({ blocks, triples,
-statements })` returning always-present groups `unclassified`, `main`, `anticipated`, `prereq`
-(definition cards and referenced entries; a block sits in the group of the first of its declared
-symbols that has a status, else in `unclassified`; a triple whose object no block declares is a
-referenced entry); and `buildTeachingConcepts({ blocks, statements, triples })` returning
+statement's other symbols); `statusBySymbol(triples)` (the single category, or `mixed`);
+`categoriesBySymbol(triples)` (every category with its dimensions); `buildReviewPanel({ blocks,
+triples, statements })` returning always-present groups `unclassified`, `main`, `anticipated`,
+`prereq` (definition cards and referenced entries; a block sits in the group of the first of its
+declared symbols that has a status, else in `unclassified`; a triple whose object no block declares
+is a referenced entry); and `buildTeachingConcepts({ blocks, statements, triples })` returning
 `{ main, anticipated, prereq }` lists of `{ uri, label }` (declared-by-block first in block order,
 then referenced sorted by label then URI; labels: declared symbol name, else symref text, else the
 URI's symbol segment, else the URI). `buildReviewPanel` also lists, as referenced entries in `unclassified` (after the blocks, sorted by
 label), the symbols the module uses (`moduleSymbolUris`) that have no status and that no block
-declares. A function MUST NOT classify a block, and MUST NOT list in `buildTeachingConcepts` a symbol that has no status.
+declares. A symbol whose dimensions span categories MUST appear in each assigned group; its full
+block or referenced card appears once, in the first assigned group of Main, Anticipated,
+Prerequisite, and other assigned groups receive a `compact` entry with that group's category. A
+function MUST NOT classify a block, and MUST NOT list in `buildTeachingConcepts` a symbol that has
+no status.
 
 **Upstream:** R-MOD-35, R-MOD-36, R-MOD-37, R-MOD-40
 
@@ -388,7 +397,8 @@ declares. A function MUST NOT classify a block, and MUST NOT list in `buildTeach
 `triples` (`{ predicate, object, dimensions }[]`, with the symbol URI as `object`) on
 `moduleDescription`, and the canonical row's `definitionBlocks` and `triples` in `canonical` for a
 duplicate. The handler MUST read only the classification edges and their ULO child edges in a
-consistent snapshot, and project complete pairs to one concept record with a dimension set. The
+consistent snapshot, and project one record per `(predicate, symbol)` pair with its dimension set;
+a symbol whose dimensions span categories therefore has several records. The
 superseded `placement`, `knownFromModuleTitles`, and
 `setModuleDefinitionPlacement` MUST NOT exist.
 
@@ -407,19 +417,24 @@ before this feature (flat definitions list; no widgets; no classification UI). I
   `ModuleStatementsSection` uses it (via `reviewTriples`) to render, under Title, Inhalt, and
   Lernziele, one **symbol widget** per symbol of that statement (`statementSymbols`).
 - The right panel is `ModuleReviewPanel` (replacing `ModuleDefinitionsSection`, which is unchanged):
-  `buildReviewPanel` as four headed groups (🎯 Main concepts, 💡 Anticipated lecture contents,
+  `buildReviewPanel` as four headed groups (⭐ Main concepts, 🎯 Anticipated lecture contents,
   🪜 Prerequisites, ◯ Unclassified; emojis from `STATUS_EMOJI`), always shown, with counts and an
   empty-state line. The Unclassified group lists the unclassified definition cards followed by the unclassified
   symbols as referenced-style cards (same card, widget and MathHub definition as other referenced concepts). Definition cards are read-only (FTML preview plus widgets from `blockSymbols`,
   declared symbols first and in bold); referenced entries render as read-only cards (label, muted
   "referenced, not owned by this module", **Remove** that calls the same serverFn with `none`).
+  A `compact` entry (a mixed concept's secondary group) renders just its widget, scoped to that
+  group's category and dimensions, with no definition content.
 - A **symbol widget** (`SymbolStatusWidgets`) is one compact, outlined button per symbol showing
-  the status emoji, concept name, then selected Bloom icons. Hovering shows the symbol URI. Its
-  dropdown offers the four statuses, a separate row of six ALeA Bloom toggles with hover and
-  accessible labels, and **Copy URI**. Dimension edits keep the dropdown open and are unavailable
-  for unclassified concepts. Status and dimension edits call `setModuleSymbolStatus` and
-  invalidate `["module-description", moduleId]`. All widgets for the same symbol read the same
-  module query data, including widgets inside MathHub definitions.
+  the category emoji (or 🔀 for a mixed concept), concept name, then selected Bloom icons. Hovering
+  shows the symbol URI, with the per-category breakdown for a mixed concept. Its dropdown offers,
+  for a uniformly classified concept, the four statuses, a separate row of six ALeA Bloom toggles
+  with hover and accessible labels, and **Copy URI**; an **Assign by dimension** action reveals six
+  rows, each with the four category choices. A mixed concept opens directly in that per-dimension
+  view, and its URI tooltip lists each category's dimensions. Dimension edits keep the dropdown
+  open and are unavailable for unclassified concepts. Status and dimension edits call
+  `setModuleSymbolStatus` and invalidate `["module-description", moduleId]`. All widgets for the
+  same symbol read the same module query data, including widgets inside MathHub definitions.
 - A referenced concept that exists on MathHub shows its definition(s) (**S-MOD-42**).
 
 **S-MOD-42 (Event-Driven):** WHILE a referenced concept exists on MathHub, `ModuleReviewPanel`
@@ -486,11 +501,11 @@ for symrefs.
 | S-MOD-29 | R-MOD-26 | `moduleDescriptionFavorite.test.ts` — cascade on `moduleDescription` FK (integration waived) |
 | S-MOD-33 | R-MOD-36, R-MOD-38 | `moduleTeaching.test.ts` — Triple columns, unique, indexes, no module/block FK, migration, superseded model absent |
 | S-MOD-34 | R-MOD-36 | `moduleTeachingPromise.test.ts` — subject URI, predicate allow-list |
-| S-MOD-35 | R-MOD-34, R-MOD-36, R-MOD-38 | `moduleTeachingGuards.test.ts`, `moduleTeaching.test.ts`, `moduleTeachingGraph.test.ts`, `moduleTeachingStore.test.ts` — guards, transaction wiring and dimension transitions. Live PostgreSQL/auth: Gap |
+| S-MOD-35 | R-MOD-34, R-MOD-36, R-MOD-38 | `moduleTeachingGuards.test.ts`, `moduleTeaching.test.ts`, `moduleTeachingGraph.test.ts`, `moduleTeachingStore.test.ts` — guards, transaction wiring, dimension transitions, per-dimension reassignment and stale mixed edits. Live PostgreSQL/auth: Gap |
 | S-MOD-36 | R-MOD-39 | `moduleTeaching.test.ts`, `moduleTeachingStore.test.ts` — shared lifecycle lock wiring and cleanup preserves unrelated rows |
-| S-MOD-37 | R-MOD-35, R-MOD-36, R-MOD-37 | `moduleTeachingPromise.test.ts` — symbols, status map, review groups, concepts |
+| S-MOD-37 | R-MOD-35, R-MOD-36, R-MOD-37 | `moduleTeachingPromise.test.ts` — symbols, status and category maps, mixed Review groups without duplicate definitions, concepts |
 | S-MOD-38 | R-MOD-35, R-MOD-37, R-MOD-41 | `moduleTeaching.test.ts` — page payload contract |
-| S-MOD-39 | R-MOD-33, R-MOD-34, R-MOD-35, R-MOD-37, R-MOD-38 | `SymbolStatusWidgets.test.tsx`, `BloomDimensionButtons.test.tsx` — icon order, dropdown interaction and dimension toggles. Signed-in browser: Gap |
+| S-MOD-39 | R-MOD-33, R-MOD-34, R-MOD-35, R-MOD-37, R-MOD-38 | `SymbolStatusWidgets.test.tsx`, `BloomDimensionButtons.test.tsx` — icon order, dropdown interaction, per-dimension view, mixed trigger and group scoping. Signed-in browser: Gap |
 | S-MOD-42 | R-MOD-37 | `mathhubDefinition.test.ts` — URI checks, IRI encoding, ordering, symbols from a real fragment, srcdoc. Network calls and viewer UI: Gap |
 
 ## Open documentation gaps

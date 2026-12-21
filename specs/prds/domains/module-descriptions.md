@@ -209,20 +209,30 @@ Extractors would bypass curator review (same class as R-MOD-14/15).
 **R-MOD-35 (State-Driven):** WHILE a Curator or Admin is in Review mode on a module description
 that is not marked as a duplicate, the system MUST show, below each of Title, Inhalt, and Lernziele
 und Kompetenzen and below each definition, one widget per symbol that the text uses or the
-definition declares, MUST show in each widget the symbol's current status for this module (none,
-main concept, anticipated concept, or prerequisite), and MUST let the reviewer change that status.
-All widgets for the same symbol MUST show the same status and Bloom dimension selection.
-WHILE the concept is classified, the widget MUST show the status icon before the concept name
-and selected Bloom icons after it. WHEN the reviewer opens the classification dropdown, it MUST
-show the six Bloom buttons in a separate row with hover labels and accessible names. The buttons
-MUST be individually selectable for classified concepts.
+definition declares, MUST show in each widget the symbol's current classification for this module
+(none, main concept, anticipated concept, or prerequisite), and MUST let the reviewer change that
+classification. All widgets for the same symbol MUST show the same assignments.
+WHILE the concept has one category, the widget MUST show that category's icon before the concept
+name and the selected Bloom icons after it, and its classification dropdown MUST show the category
+picker and the six Bloom buttons in a separate row with hover labels and accessible names. The
+dropdown MUST also offer an explicit **Assign by dimension** action.
+WHEN the reviewer chooses **Assign by dimension**, the dropdown MUST show one row per Bloom
+dimension, each offering None, Main concept, Anticipated concept, and Prerequisite, and MUST
+identify the current category of each dimension.
+WHILE the concept's dimensions span categories, the widget MUST show 🔀 (accessible name
+**Mixed**) instead of one category icon, and MUST summarize each category's dimensions on hover
+alongside the symbol URI. The dropdown MUST open in the per-dimension view and MUST NOT offer
+category-wide edits.
 
 **R-MOD-36 (Event-Driven):** WHEN a Curator or Admin sets a symbol's status to main concept,
 anticipated concept, or prerequisite for the first time, the system MUST select Remember.
-WHILE classified, each symbol MUST have exactly one category in the module and at least one
-selected Bloom dimension. WHEN the reviewer changes category, the system MUST retain the
-selected dimensions. WHEN the reviewer clears the classification, the system MUST clear its
-dimensions too. Only symbols are classified; a definition itself is never classified.
+WHILE classified, each `(module, symbol, Bloom dimension)` MUST have at most one category and
+each symbol MUST have at least one selected Bloom dimension. WHEN the reviewer changes the
+category of a uniformly classified concept, the system MUST retain the selected dimensions.
+WHEN the reviewer assigns a category to one dimension, the system MUST leave the other
+dimensions' assignments unchanged. WHEN the reviewer sets one dimension to none, the system MUST
+clear only that dimension; clearing the final dimension MUST leave the concept unclassified.
+Only symbols are classified; a definition itself is never classified.
 
 **R-MOD-37 (State-Driven):** WHILE in Review mode, the system MUST present the right panel in
 four always-visible groups — definitions with no classified symbol, together with the symbols
@@ -233,6 +243,11 @@ groups the concepts that this module's definitions declare (as the editable defi
 the classified concepts that no definition of this module declares (as read-only entries that
 state they are referenced, not owned by this module, with a **Remove** control that sets the
 status to none). The system MUST NOT allow editing a referenced concept.
+WHEN a concept's dimensions span categories, the system MUST list it in each applicable status
+group, showing in each group only the dimensions assigned to that group, and MUST show its full
+definition in only one group (the first of Main, Anticipated, Prerequisite for which it is
+assigned); entries in the other groups MUST offer the same classification editor without repeating
+the definition.
 WHEN a referenced concept exists on MathHub, the system MUST show its definition, let the reviewer
 move between its definitions when it has several, and offer a status widget for each concept the
 definition defines or uses; choosing a status adds that concept to the module. Setting the status of a symbol that the
@@ -249,9 +264,10 @@ that module.
 **R-MOD-40 (Event-Driven):** WHEN a Curator or Admin exports or previews a module description, the
 module TeX MUST contain, below the existing Title, Inhalt, and Lernziele und Kompetenzen sections,
 the sections **Main concepts**, **Anticipated lecture contents**, and **Prerequisites** (always
-present, in that order), each listing the module's symbols of that status as symbol links; symbols
-with no status MUST NOT appear. Definition TeX files and their names MUST remain as before
-(**R-MOD-12** unchanged). **R-MOD-11** is amended accordingly.
+present, in that order), each listing the module's symbols of that status as symbol links; a symbol
+whose dimensions span categories MUST appear once in each section for which it has an assignment,
+and symbols with no status MUST NOT appear. Definition TeX files and their names MUST remain as
+before (**R-MOD-12** unchanged). **R-MOD-11** is amended accordingly.
 
 **R-MOD-41 (Event-Driven):** WHEN a Curator or Admin exports or previews a module description that
 is marked as a duplicate, the three added sections MUST be those of the **canonical** description;

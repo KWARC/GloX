@@ -121,9 +121,10 @@ users; only Curator and Admin may invoke export.
 and Lernziele und Kompetenzen, level-Section headings **Main concepts**, **Anticipated lecture
 contents**, **Prerequisites** in that order, always present, each followed by one `symref`
 paragraph per concept of `GenerateModuleTexInput.concepts` (default: empty lists). The paragraph
-content is a `symref` to the concept URI with the concept label as text. Definition TeX
-generation and file names MUST NOT change. Preview LaTeX and **Show FTML** MUST use this same
-builder output.
+content is a `symref` to the concept URI with the concept label as text. A concept that belongs to
+more than one category appears once in each of its sections and MUST NOT be repeated within one
+section. Definition TeX generation and file names MUST NOT change. Preview LaTeX and **Show FTML**
+MUST use this same builder output.
 
 **Upstream:** R-MOD-40
 
@@ -132,7 +133,8 @@ builder output.
 (`canonical.triples`, `canonical.definitionBlocks`) and `listModuleDescriptionsForTexExport` MUST
 supply the canonical's concepts (built with `buildTeachingConcepts`). The bulk handler MUST load
 classification and ULO child edges in batches from a consistent snapshot, project one entry per
-concept regardless of the number of dimensions, and keep calling `requireCuratorOrAdmin`.
+`(predicate, concept)` pair so a concept with dimensions in several categories reaches each
+section, and keep calling `requireCuratorOrAdmin`.
 
 **Upstream:** R-MOD-41, R-MOD-23
 
