@@ -1,6 +1,7 @@
 import {
   listModuleDescriptions,
   listModuleDescriptionsForTexExport,
+  listModuleSubjectAreas,
   listTeachingTriplesForExport,
   searchModuleDescriptions,
   toggleModuleDescriptionFavorite,
@@ -17,6 +18,11 @@ import {
 } from "@/lib/texZipExport";
 import { buildHeoTurtle, downloadTurtle } from "@/lib/moduleHeoRdf";
 import { ModuleDuplicateHint, ModuleIdWithDuplicateIcon } from "@/components/module-descriptions/ModuleDuplicateHint";
+import { StudyProgramFilter } from "@/components/module-descriptions/StudyProgramFilter";
+import {
+  MODULE_SEARCH_RESULT_LIMIT,
+  normalizeSubjectAreaSelection,
+} from "@/lib/moduleCatalogFilter";
 import { UploadAttributionInfo } from "@/components/UploadAttributionInfo";
 import {
   INDEX_STATUS_CONFIG,
@@ -46,7 +52,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { currentUser } from "@/server/auth/currentUser";
 import { Download, Star } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 const LIST_PAGE_SIZE = 20;
 
@@ -68,6 +74,7 @@ export const Route = createFileRoute("/module-descriptions/")({
 function ModuleDescriptionsPage() {
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [subjectAreas, setSubjectAreas] = useState<string[]>([]);
   const [exportError, setExportError] = useState<string | null>(null);
   const [exportPartialSuccess, setExportPartialSuccess] = useState(false);
 
@@ -75,8 +82,18 @@ function ModuleDescriptionsPage() {
   const [statusFilter, setStatusFilter] = useState<IndexStatus | null>(null);
   const [listQuery, setListQuery] = useState("");
   const [debouncedListQuery, setDebouncedListQuery] = useState("");
+  const [listSubjectAreas, setListSubjectAreas] = useState<string[]>([]);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const queryClient = useQueryClient();
+
+  const selectedSubjectAreas = useMemo(
+    () => normalizeSubjectAreaSelection(subjectAreas),
+    [subjectAreas],
+  );
+  const selectedListSubjectAreas = useMemo(
+    () => normalizeSubjectAreaSelection(listSubjectAreas),
+    [listSubjectAreas],
+  );
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedQuery(query), 300);
@@ -90,7 +107,7 @@ function ModuleDescriptionsPage() {
 
   useEffect(() => {
     setListPage(1);
-  }, [statusFilter, debouncedListQuery, favoritesOnly]);
+  }, [statusFilter, debouncedListQuery, favoritesOnly, selectedListSubjectAreas]);
 
   const { data: auth } = useQuery({
     queryKey: ["currentUser"],
@@ -135,11 +152,29 @@ function ModuleDescriptionsPage() {
       setExportError(error instanceof Error ? error.message : String(error)),
   });
 
+  const { data: subjectAreaFacets = [] } = useQuery({
+    queryKey: ["module-descriptions-subject-areas"],
+    queryFn: () => listModuleSubjectAreas(),
+    staleTime: Infinity,
+  });
+
+  const catalogSearchActive =
+    debouncedQuery.trim().length > 0 || selectedSubjectAreas.length > 0;
+
   const { data: results = [], isFetching } = useQuery({
-    queryKey: ["module-descriptions-search", debouncedQuery],
+    queryKey: [
+      "module-descriptions-search",
+      debouncedQuery,
+      selectedSubjectAreas,
+    ],
     queryFn: () =>
-      searchModuleDescriptions({ data: { query: debouncedQuery } }),
-    enabled: debouncedQuery.trim().length > 0,
+      searchModuleDescriptions({
+        data: {
+          query: debouncedQuery,
+          subjectAreas: selectedSubjectAreas,
+        },
+      }),
+    enabled: catalogSearchActive,
   });
 
   const {
@@ -153,6 +188,7 @@ function ModuleDescriptionsPage() {
       statusFilter,
       debouncedListQuery,
       favoritesOnly,
+      selectedListSubjectAreas,
     ],
     queryFn: () =>
       listModuleDescriptions({
@@ -162,6 +198,7 @@ function ModuleDescriptionsPage() {
           status: statusFilter,
           query: debouncedListQuery || undefined,
           favoritesOnly,
+          subjectAreas: selectedListSubjectAreas,
         },
       }),
   });
@@ -205,12 +242,18 @@ function ModuleDescriptionsPage() {
       <Stack gap="sm">
         <Title order={4}>Catalog search</Title>
         <Text size="sm" c="dimmed">
-          Find a module by module ID, element ID, or title.
+          Find a module by module ID, element ID, or title, or browse by study program.
         </Text>
         <TextInput
           placeholder="e.g. 33994, 26002, or Logopädie"
           value={query}
           onChange={(e) => setQuery(e.currentTarget.value)}
+        />
+        <StudyProgramFilter
+          facets={subjectAreaFacets}
+          value={subjectAreas}
+          onChange={setSubjectAreas}
+          description="Selecting a program browses its modules; combine with a search to narrow further."
         />
 
         {isFetching && (
@@ -219,9 +262,16 @@ function ModuleDescriptionsPage() {
           </Group>
         )}
 
-        {debouncedQuery.trim() && !isFetching && results.length === 0 && (
+        {catalogSearchActive && !isFetching && results.length === 0 && (
           <Text size="sm" c="dimmed">
             No modules found.
+          </Text>
+        )}
+
+        {results.length === MODULE_SEARCH_RESULT_LIMIT && (
+          <Text size="xs" c="dimmed">
+            Showing the first {MODULE_SEARCH_RESULT_LIMIT} matches — narrow the
+            search or pick fewer study programs to see the rest.
           </Text>
         )}
 
@@ -334,6 +384,13 @@ function ModuleDescriptionsPage() {
                 label: { fontWeight: 500, marginBottom: 4 },
               }}
             />
+            <Box w={280}>
+              <StudyProgramFilter
+                facets={subjectAreaFacets}
+                value={listSubjectAreas}
+                onChange={setListSubjectAreas}
+              />
+            </Box>
           </Group>
         </Group>
 
@@ -375,6 +432,11 @@ function ModuleDescriptionsPage() {
             <Text size="sm" c="dimmed" fw={500}>
               No modules found
             </Text>
+            {selectedListSubjectAreas.length > 0 ? (
+              <Text size="xs" c="dimmed" mt={4}>
+                No module description exists in the selected study programs.
+              </Text>
+            ) : null}
           </Box>
         ) : (
           <>

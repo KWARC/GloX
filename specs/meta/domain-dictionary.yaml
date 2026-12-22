@@ -423,6 +423,19 @@ terms:
       - label: ModuleDescription
         context: database model
 
+  study_program:
+    preferred: Study program
+    definition: >
+      The FAU subject area a module is taught in, taken from the hierarchy catalog (`subjectArea`)
+      and shown beneath a catalog hit's title together with its faculty. Catalog search filters by
+      study program. Not the per-module catalog JSON `programs` root-unit list.
+    technical_anchors:
+      - modules/hierarchy.json subjectArea
+      - src/lib/moduleCatalogFilter.ts
+      - src/server/modules/moduleCatalog.ts listSubjectAreaFacets
+    see_also:
+      - ../prds/domains/module-descriptions.md
+
   marked_duplicate_module_description:
     preferred: duplicate
     definition: >

@@ -40,6 +40,23 @@ catalog, the system MUST order matching modules by faculty first, then by subjec
 **R-MOD-18 (Ubiquitous):** WHEN a matching module has no faculty or subject area in the hierarchy
 catalog, the system MUST NOT invent a faculty or subject area label for that search result.
 
+**R-MOD-43 (Event-Driven):** WHEN an authenticated Extractor, Curator, or Admin searches the module
+catalog, the system MUST offer a multi-select filter over the hierarchy catalog's study programs
+(subject areas), grouped by faculty, and MUST narrow the search to the selected study programs. WHEN
+study programs are selected and no search term is entered, the system MUST present the modules of
+those study programs rather than no results.
+
+**Rationale:** Users reach a module by the study program they teach in, not only by its identifier or
+title; the same study program is already shown beneath each hit's title.
+
+**R-MOD-44 (Event-Driven):** WHEN an authenticated Extractor, Curator, or Admin views the Modules
+list of module descriptions that have been created, the system MUST offer the same multi-select study
+program filter, and MUST present only the module descriptions whose module belongs to a selected study
+program. WHEN no study program is selected, the system MUST present the list unchanged.
+
+**Rationale:** The same study program organizes both halves of the page, so a user who narrowed the
+catalog must be able to narrow the curated set to the same program without retyping module ids.
+
 **R-MOD-02 (Event-Driven):** WHEN an authenticated Extractor, Curator, or Admin requests the module
 description list, the system MUST return module descriptions already in progress, with pagination and
 optional filter by index status.
@@ -313,7 +330,6 @@ semantics can pollute the MathHub archive path.
 - Automated MathHub submission or index-status-driven export jobs — status is tracked metadata only
 - Post-create edit of module-level export identity — identity is fixed at creation today
 - Reordering the Modules list by faculty or subject area
-- Catalog search filter or facet by faculty or subject area
 - German locale-specific sort of faculty or subject area as a product promise
 - Catalog duplicate detection algorithm details and file layout — SDD
 - Exam-number identity for catalog duplicates
@@ -334,6 +350,8 @@ semantics can pollute the MathHub archive path.
 | R-MOD-16 | `workspace.md` S-MOD-16 |
 | R-MOD-17 | `workspace.md` S-MOD-17 |
 | R-MOD-18 | `workspace.md` S-MOD-18 |
+| R-MOD-43 | `workspace.md` S-MOD-43 |
+| R-MOD-44 | `workspace.md` S-MOD-44 |
 | R-MOD-02 | `workspace.md` S-MOD-02 |
 | R-MOD-25 | `workspace.md` S-MOD-25 |
 | R-MOD-26 | `workspace.md` S-MOD-26 |

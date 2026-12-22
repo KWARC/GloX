@@ -1,5 +1,11 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import {
+  buildSubjectAreaFacets,
+  MODULE_SEARCH_RESULT_LIMIT,
+  normalizeSubjectAreaSelection,
+  type SubjectAreaFacet,
+} from "@/lib/moduleCatalogFilter";
 import { ParagraphNode } from "@/types/floDown.types";
 
 export type ModuleSearchResult = {
@@ -154,17 +160,24 @@ export function seedStatementsFromCatalog(catalog: ModuleCatalogJson) {
 
 export async function searchModules(
   query: string,
-  limit = 50,
+  limit = MODULE_SEARCH_RESULT_LIMIT,
+  subjectAreas: readonly string[] = [],
 ): Promise<ModuleSearchResult[]> {
   await ensureCatalogLoaded();
 
   const trimmed = query.trim();
-  if (!trimmed) return [];
+  const selectedAreas = new Set(normalizeSubjectAreaSelection(subjectAreas));
+  if (!trimmed && selectedAreas.size === 0) return [];
 
   const lower = trimmed.toLowerCase();
   const isNumeric = /^\d+$/.test(trimmed);
 
   const matches = searchIndex.filter((entry) => {
+    if (selectedAreas.size > 0 && !matchesSubjectArea(entry, selectedAreas)) {
+      return false;
+    }
+    if (!trimmed) return true;
+
     const elementnr = entry.elementnr ?? "";
     if (isNumeric) {
       return (
@@ -180,6 +193,41 @@ export async function searchModules(
   });
 
   return matches.sort(compareModuleSearchResults).slice(0, limit);
+}
+
+function matchesSubjectArea(
+  entry: ModuleSearchResult,
+  selectedAreas: ReadonlySet<string>,
+): boolean {
+  const subjectArea = entry.subjectArea?.trim();
+  return subjectArea ? selectedAreas.has(subjectArea) : false;
+}
+
+/**
+ * Study programs for the catalog-search filter: every hierarchy subject area grouped under its
+ * faculty. Read from the in-memory search index, so no per-module JSON is opened.
+ */
+export async function listSubjectAreaFacets(): Promise<SubjectAreaFacet[]> {
+  await ensureCatalogLoaded();
+  return buildSubjectAreaFacets(searchIndex);
+}
+
+/**
+ * Module ids whose hierarchy `subjectArea` is in `subjectAreas`, for callers that must filter rows
+ * the database owns (the Modules list). Hierarchy is the only source of a module's study program, so
+ * the list is resolved here and applied as a `moduleId IN (…)` predicate. An empty selection yields
+ * an empty list, and a module with no subject area never matches.
+ */
+export async function moduleIdsForSubjectAreas(
+  subjectAreas: readonly string[],
+): Promise<string[]> {
+  await ensureCatalogLoaded();
+  const selectedAreas = new Set(normalizeSubjectAreaSelection(subjectAreas));
+  if (selectedAreas.size === 0) return [];
+
+  return searchIndex
+    .filter((entry) => matchesSubjectArea(entry, selectedAreas))
+    .map((entry) => entry.moduleId);
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

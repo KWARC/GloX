@@ -2,6 +2,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   getModuleSearchEntry,
+  listSubjectAreaFacets,
+  moduleIdsForSubjectAreas,
   normalizeModuleCatalogJson,
   normalizeOrganizations,
   normalizePrograms,
@@ -156,6 +158,122 @@ describe("searchModules hierarchy faculty and subject area", () => {
       elementnr: null,
       title: "Delta Course",
     });
+  });
+
+  it("returns nothing when neither a query nor a study program is set (S-MOD-43)", async () => {
+    expect(await searchModules("")).toEqual([]);
+    expect(await searchModules("   ")).toEqual([]);
+  });
+
+  it("browses a study program when the query is empty (S-MOD-43)", async () => {
+    const results = await searchModules("", 50, ["Materials"]);
+    expect(results.map((row) => row.moduleId)).toEqual([
+      "m1",
+      "m5",
+      "m-element",
+    ]);
+  });
+
+  it("narrows query matches to the selected study programs (S-MOD-43)", async () => {
+    const results = await searchModules("Course", 50, ["Logopädie"]);
+    expect(results.map((row) => row.moduleId)).toEqual(["m3"]);
+  });
+
+  it("unions several selected study programs (S-MOD-43)", async () => {
+    const results = await searchModules("Course", 50, ["Logopädie", "Optics"]);
+    expect(results.map((row) => row.moduleId)).toEqual(["m3", "m2"]);
+  });
+
+  it("excludes modules whose hierarchy entry has no subject area (S-MOD-43)", async () => {
+    const results = await searchModules("Delta", 50, ["Materials"]);
+    expect(results).toEqual([]);
+  });
+
+  it("ignores blank and duplicate study program values (S-MOD-43)", async () => {
+    const results = await searchModules("Course", 50, [" Materials ", "", "Materials"]);
+    expect(results.map((row) => row.moduleId)).toEqual(["m1", "m5"]);
+  });
+
+  it("still applies the result limit when browsing a program (S-MOD-43)", async () => {
+    const results = await searchModules("", 2, ["Materials"]);
+    expect(results.map((row) => row.moduleId)).toEqual(["m1", "m5"]);
+  });
+});
+
+describe("listSubjectAreaFacets", () => {
+  const previousModulesDir = process.env.MODULES_DIR;
+
+  beforeEach(() => {
+    process.env.MODULES_DIR = catalogSearchFixtureDir;
+    resetModuleCatalogForTests();
+  });
+
+  afterEach(() => {
+    if (previousModulesDir === undefined) {
+      delete process.env.MODULES_DIR;
+    } else {
+      process.env.MODULES_DIR = previousModulesDir;
+    }
+    resetModuleCatalogForTests();
+  });
+
+  it("groups hierarchy subject areas by faculty (S-MOD-43)", async () => {
+    expect(await listSubjectAreaFacets()).toEqual([
+      {
+        faculty: "Medizinische Fakultät",
+        subjectAreas: ["Logopädie"],
+      },
+      {
+        faculty: "Naturwissenschaftliche Fakultät",
+        subjectAreas: ["Mathematik", "Technomathematik"],
+      },
+      {
+        faculty: "Technische Fakultät",
+        subjectAreas: ["Materials", "Optics"],
+      },
+    ]);
+  });
+});
+
+describe("moduleIdsForSubjectAreas", () => {
+  const previousModulesDir = process.env.MODULES_DIR;
+
+  beforeEach(() => {
+    process.env.MODULES_DIR = catalogSearchFixtureDir;
+    resetModuleCatalogForTests();
+  });
+
+  afterEach(() => {
+    if (previousModulesDir === undefined) {
+      delete process.env.MODULES_DIR;
+    } else {
+      process.env.MODULES_DIR = previousModulesDir;
+    }
+    resetModuleCatalogForTests();
+  });
+
+  it("resolves a study program to its module ids for the Modules list (S-MOD-44)", async () => {
+    const ids = await moduleIdsForSubjectAreas(["Materials"]);
+    expect(ids.sort()).toEqual(["m-element", "m1", "m5"]);
+  });
+
+  it("unions several study programs (S-MOD-44)", async () => {
+    const ids = await moduleIdsForSubjectAreas(["Logopädie", "Optics"]);
+    expect(ids.sort()).toEqual(["m2", "m3", "m3-json"]);
+  });
+
+  it("returns no ids for an empty selection so no predicate is added (S-MOD-44)", async () => {
+    expect(await moduleIdsForSubjectAreas([])).toEqual([]);
+    expect(await moduleIdsForSubjectAreas(["   "])).toEqual([]);
+  });
+
+  it("never resolves modules without a hierarchy subject area (S-MOD-44)", async () => {
+    const ids = await moduleIdsForSubjectAreas(["Materials"]);
+    expect(ids).not.toContain("m4");
+  });
+
+  it("returns no ids for an unknown study program (S-MOD-44)", async () => {
+    expect(await moduleIdsForSubjectAreas(["No Such Program"])).toEqual([]);
   });
 });
 

@@ -13,6 +13,8 @@ import {
   getModuleJson,
   getModuleSearchEntry,
   getModuleTitles,
+  listSubjectAreaFacets,
+  moduleIdsForSubjectAreas,
   searchModules,
   seedStatementsFromCatalog,
 } from "@/server/modules/moduleCatalog";
@@ -50,6 +52,10 @@ import {
   type ModuleTeachingConcepts,
 } from "@/lib/moduleTeachingPromise";
 import { selectModuleDescriptionsForBulkTexExport } from "@/lib/moduleDescriptionTexExport";
+import {
+  MODULE_SEARCH_RESULT_LIMIT,
+  normalizeSubjectAreaSelection,
+} from "@/lib/moduleCatalogFilter";
 import {
   findAllTextOccurrences,
   pathTraversesSemanticNode,
@@ -198,10 +204,16 @@ function toTexExportInput(
 }
 
 export const searchModuleDescriptions = createServerFn({ method: "GET" })
-  .inputValidator((data: { query: string }) => data)
+  .inputValidator(
+    (data: { query: string; subjectAreas?: string[] }) => data,
+  )
   .handler(async ({ data }) => {
     await requireExtractorPlus();
-    const hits = await searchModules(data.query ?? "");
+    const hits = await searchModules(
+      data.query ?? "",
+      MODULE_SEARCH_RESULT_LIMIT,
+      data.subjectAreas ?? [],
+    );
     const index = await loadCatalogDuplicatesIndex();
     const hitIds = hits.map((hit) => hit.moduleId);
     const peerIds = hits.flatMap((hit) => {
@@ -234,6 +246,17 @@ export const searchModuleDescriptions = createServerFn({ method: "GET" })
       duplicateOfModuleId: duplicateOfByModuleId.get(hit.moduleId) ?? null,
     }));
   });
+
+/**
+ * Study programs for the catalog-search filter, grouped by faculty. Hierarchy-derived only, so no
+ * per-module JSON is read and no faculty or subject area label is invented.
+ */
+export const listModuleSubjectAreas = createServerFn({ method: "GET" }).handler(
+  async () => {
+    await requireExtractorPlus();
+    return listSubjectAreaFacets();
+  },
+);
 
 export const getModuleDescriptionPage = createServerFn({ method: "POST" })
   .inputValidator((data: { moduleId: string }) => data)
@@ -825,6 +848,7 @@ export const listModuleDescriptions = createServerFn({ method: "POST" })
       status?: IndexStatus | null;
       query?: string;
       favoritesOnly?: boolean;
+      subjectAreas?: string[];
     }) => data,
   )
   .handler(async ({ data }) => {
@@ -834,9 +858,18 @@ export const listModuleDescriptions = createServerFn({ method: "POST" })
     const pageSize = Math.min(100, Math.max(1, data.pageSize ?? 20));
     const query = data.query?.trim() ?? "";
     const favoritesOnly = Boolean(data.favoritesOnly);
+    const selectedAreas = normalizeSubjectAreaSelection(data.subjectAreas ?? []);
+
+    // A study program lives only in hierarchy.json, so it becomes a moduleId predicate here; the
+    // count and the page then agree on the same filtered set. An empty selection adds no predicate.
+    const subjectAreaModuleIds =
+      selectedAreas.length === 0
+        ? null
+        : await moduleIdsForSubjectAreas(selectedAreas);
 
     const where = {
       ...(data.status ? { indexStatus: data.status } : {}),
+      ...(subjectAreaModuleIds ? { moduleId: { in: subjectAreaModuleIds } } : {}),
       ...(query
         ? {
             OR: [

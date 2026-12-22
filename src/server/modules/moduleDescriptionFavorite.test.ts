@@ -95,4 +95,25 @@ describe("list and toggle serverFns (S-MOD-26, S-MOD-27, S-MOD-13)", () => {
     expect(slice).toMatch(/requireExtractorPlus/);
     expect(slice).toMatch(/where:\s*\{\s*userId/);
   });
+
+  it("S-MOD-44 list narrows by study program through a moduleId predicate", () => {
+    const src = read(serverFnPath);
+    const start = src.indexOf("export const listModuleDescriptions");
+    expect(start).toBeGreaterThanOrEqual(0);
+    const slice = src.slice(start, src.indexOf("export const", start + 1));
+    expect(slice).toMatch(/subjectAreas/);
+    expect(slice).toMatch(/moduleIdsForSubjectAreas/);
+    // The DB cannot see a study program, so it must arrive as a moduleId set — and the count must
+    // use the same `where` so pagination stays correct.
+    expect(slice).toMatch(/moduleId:\s*\{\s*in:/);
+    expect(slice).toMatch(/requireExtractorPlus/);
+  });
+
+  it("S-MOD-44 adds no study-program predicate for an empty selection", () => {
+    const src = read(serverFnPath);
+    const start = src.indexOf("export const listModuleDescriptions");
+    expect(start).toBeGreaterThanOrEqual(0);
+    const slice = src.slice(start, src.indexOf("export const", start + 1));
+    expect(slice).toMatch(/selectedAreas\.length === 0/);
+  });
 });

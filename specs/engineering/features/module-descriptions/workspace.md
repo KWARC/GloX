@@ -39,16 +39,18 @@ Out of scope (sibling specs):
 - FloDown version lifecycle and cascade delete — `flodown-blocks/lifecycle.md`
 - Symbol registry / URI retarget — `symbols-semantics` PRD
 - Document PDF extraction — `documents-extraction`
-- Reordering the Modules list by faculty or subject area; catalog search filter/facet by faculty or subject area; German locale-aware sort
+- Reordering the Modules list by faculty or subject area; German locale-aware sort (both lists filter by study program per S-MOD-43 / S-MOD-44)
 
 ## Architecture boundaries
 
 | Layer | Responsibility |
 | --- | --- |
-| `src/routes/module-descriptions/index.tsx` | Lists in-progress ModuleDescription rows and searches the FAU modules catalog; catalog search matches module ID, hierarchy `elementnr`, and title; catalog search table shows muted element ID under the module ID and muted hierarchy faculty / subject area under the title when present; the Modules table also shows each row’s definition count in muted text beneath the title; catalog search annotates duplicate peers and extracted/duplicate icons; Modules table exposes per-row favorite toggle and **Show only favorites** (starts off); redirects unless the caller is Extractor, Curator, or Admin. |
+| `src/routes/module-descriptions/index.tsx` | Lists in-progress ModuleDescription rows and searches the FAU modules catalog; catalog search matches module ID, hierarchy `elementnr`, and title; catalog search table shows muted element ID under the module ID and muted hierarchy faculty / subject area under the title when present; catalog search also offers a **Filter by study program** multi-select (grouped by faculty, see S-MOD-43); the Modules table also shows each row’s definition count in muted text beneath the title and offers the same study-program filter (S-MOD-44); catalog search annotates duplicate peers and extracted/duplicate icons; Modules table exposes per-row favorite toggle and **Show only favorites** (starts off); redirects unless the caller is Extractor, Curator, or Admin. |
 | `src/routes/module-description/$moduleId.tsx` | Hosts the module workspace: create, statements, definitions, mark/unmark duplicate, index status UI, reset/delete, personal favorite toggle WHILE a description exists, and Curator/Admin export entry. Organization panel still uses per-module JSON `organizations`, not hierarchy search fields. WHILE marked duplicate, statement and definition panels are hidden. The favorite control is a labeled button (**Add as favourites** / **Remove from favourites**), not a star icon. On the catalog-only create form, **language** is the primary export-identity field; **future repo**, **module path**, and **defs path** sit in a collapsed **Export paths** accordion for all Extractor+ roles (read-only for Extractors; editable for Curator/Admin). |
-| `src/serverFns/moduleDescription.server.ts` | Authenticates and mutates ModuleDescription rows, statement fields, definition creation, mark/unmark duplicate, personal favorite toggle, reset, delete, and index status. `searchModuleDescriptions` uses `requireExtractorPlus` and returns `searchModules` results including org fields and duplicate hints. `listModuleDescriptions` includes hierarchy org fields per row via `getModuleSearchEntry`, caller `isFavorite`, `definitionCount` (linked definition FloDown blocks), and optional favorites-only filter. `getModuleDescriptionPage` includes caller `isFavorite` on the description payload when a row exists. |
-| `src/server/modules/moduleCatalog.ts` | Loads the static FAU modules catalog from `hierarchy.json` / index; copies hierarchy `elementnr`, `faculty`, and `subjectArea` into search results; `searchModules` matches module ID, `elementnr`, and title per S-MOD-31; orders matches per S-MOD-17; `getModuleSearchEntry` uses hierarchy org fields (not per-module JSON) with optional JSON title override; seeds title, inhalt, and lernziele from per-module catalog JSON. |
+| `src/serverFns/moduleDescription.server.ts` | Authenticates and mutates ModuleDescription rows, statement fields, definition creation, mark/unmark duplicate, personal favorite toggle, reset, delete, and index status. `searchModuleDescriptions` uses `requireExtractorPlus` and returns `searchModules` results including org fields and duplicate hints; it accepts an optional study-program selection per S-MOD-43. `listModuleSubjectAreas` returns the hierarchy study-program facet for the filter. `listModuleDescriptions` includes hierarchy org fields per row via `getModuleSearchEntry`, caller `isFavorite`, `definitionCount` (linked definition FloDown blocks), an optional favorites-only filter, and an optional study-program filter resolved to module ids per S-MOD-44. `getModuleDescriptionPage` includes caller `isFavorite` on the description payload when a row exists. |
+| `src/server/modules/moduleCatalog.ts` | Loads the static FAU modules catalog from `hierarchy.json` / index; copies hierarchy `elementnr`, `faculty`, and `subjectArea` into search results; `searchModules` matches module ID, `elementnr`, and title per S-MOD-31 and narrows by selected study programs per S-MOD-43; orders matches per S-MOD-17; `listSubjectAreaFacets` groups hierarchy subject areas by faculty for the filter and `moduleIdsForSubjectAreas` resolves a selection to module ids for the Modules list; `getModuleSearchEntry` uses hierarchy org fields (not per-module JSON) with optional JSON title override; seeds title, inhalt, and lernziele from per-module catalog JSON. |
+| `src/lib/moduleCatalogFilter.ts` | Shared study-program facet shapes and pure helpers (`buildSubjectAreaFacets`, `normalizeSubjectAreaSelection`, `toSubjectAreaComboboxData`) plus `MODULE_SEARCH_RESULT_LIMIT`. |
+| `src/components/module-descriptions/StudyProgramFilter.tsx` | Controlled Mantine `MultiSelect` over the study-program facet, grouped by faculty (S-MOD-43). |
 | `src/server/modules/moduleDuplicateIndex.ts` | Loads `MODULES_DIR/duplicates.json` once per process; missing file yields no hints. |
 | `src/server/modules/moduleDuplicateHints.ts` | C2 suggestion among exact then near peers using existing `ModuleDescription` rows. |
 | `src/server/modules/moduleDuplicateGuards.ts` | Extractor+ mark/unmark policy: T1 canonical exists, no alias-of-alias, FloDown delete on mark. |
@@ -68,6 +70,7 @@ Out of scope (sibling specs):
 | Catalog duplicate index | `MODULES_DIR/duplicates.json` (default `modules/duplicates.json`). Envelope `version` `1`, `generatedAt`, `fields`, `nearThreshold`, `modules`. Keys are `moduleId`; omit ids with no peers. Each value has `exact` and `near` (empty arrays MAY be omitted). A peer MUST NOT appear in both lists (exact wins). Exact peer `{ moduleId, title }`; near peer plus `score` and `nearKind` (`normalized` \| `similar` \| `mixed`). No self-entries; A↔B symmetry; arrays sorted by numeric `moduleId`. MUST NOT store extracted or marked-duplicate state. Missing file: search still works with no duplicate hints. |
 | `ModuleDescription.duplicateOfModuleId` | Nullable FK to another row’s `moduleId`. Canonical rows are null. Duplicate rows MUST NOT be mark targets. WHILE set: `titleStatement` is catalog title only; Inhalt/Lernziele MUST NOT hold curated semantics; no definition `FloDownBlock` rows. |
 | Catalog `organizations` / `programs` | Per-module JSON only (workspace detail). Loader drops null or incomplete rows. Unclassified modules may store `organizations: [null]`; the workspace omits faculty/subject area instead of crashing. Not the catalog-search org source. |
+| Study-program facet | `SubjectAreaFacet` = `{ faculty: string \| null, subjectAreas: string[] }`, built from the in-memory search index (hierarchy `subjectArea` grouped under hierarchy `faculty`). A **study program** here is the hierarchy `subjectArea`, not the per-module JSON `programs` `rootUnitId` list. Faculties sort first, then subject areas; a faculty-less program sorts last. Entries without a `subjectArea` are skipped, never labeled. Combobox data is one `{ group, items }` per faculty plus bare items for faculty-less programs; a subject area appearing under two faculties is listed once, under the first. |
 | Statement fields | `titleStatement`, `inhaltStatement`, `lernzieleStatement` (FTML JSON) |
 | Export identity | `futureRepo`, `modulesFilePath`, `defsFilePath`, `language` |
 | Defaults | `courses/FAU/module-descriptions`, `modules`, `defs` (or `defs/{subject-area-slug}` from hierarchy `subjectArea` when present), `de` |
@@ -76,7 +79,7 @@ Out of scope (sibling specs):
 | List item `isFavorite` | Boolean for the **current caller** only. |
 | List item `definitionCount` | Non-negative integer: count of `FloDownBlock` rows linked to the `ModuleDescription` (`moduleDescriptionId` set, `documentId` null). Duplicate rows SHOULD be zero after mark cleanup. |
 | Workspace `isFavorite` | Same caller-only boolean on `getModuleDescriptionPage` when a ModuleDescription row exists. |
-| `listModuleDescriptions` filter | Existing `status` / `query` (`moduleId`); optional favorites-only flag, default off. A returned row MUST match every filter that is set. Pagination is over that combined set. |
+| `listModuleDescriptions` filter | Existing `status` / `query` (`moduleId`); optional favorites-only flag, default off; optional study-program selection per S-MOD-44. A returned row MUST match every filter that is set. Pagination is over that combined set. |
 | `ModuleDescriptionFavorite` | `{ id, userId, moduleDescriptionId, createdAt }`; `@@unique([userId, moduleDescriptionId])`; `onDelete: Cascade` on both FKs. |
 
 Auth helpers in `moduleDescription.server.ts`:
@@ -126,6 +129,33 @@ labels (including “Unclassified”) when hierarchy values are absent, and MUST
 per-module JSON `organizations` for missing hierarchy fields on those lists.
 
 **Upstream:** R-MOD-18
+
+**S-MOD-43 (Event-Driven):** Catalog search on `/module-descriptions` MUST offer a **Filter by study
+program** multi-select over the hierarchy subject areas, grouped by faculty. `listModuleSubjectAreas`
+MUST call `requireExtractorPlus` and MUST build the facet from the in-memory search index without
+opening per-module JSON. Selecting one or more programs MUST narrow the catalog query to modules whose
+hierarchy `subjectArea` is in the selection; WHEN a selection is set and the query is blank, the query
+MUST browse that selection instead of returning no rows. WHEN neither a query nor a selection is set,
+the query MUST return no rows. A module with no hierarchy `subjectArea` MUST NOT match any selection.
+Blank and duplicate selections MUST be ignored, several selections MUST union, and
+`MODULE_SEARCH_RESULT_LIMIT` MUST still cap the result; the UI MUST state the cap when the result count
+reaches it. The facet MUST NOT invent labels for programs absent from the hierarchy (S-MOD-18).
+
+**Upstream:** R-MOD-43
+
+**S-MOD-44 (Event-Driven):** The Modules list on `/module-descriptions` MUST offer the same
+**Filter by study program** multi-select as catalog search (S-MOD-43), narrowing the list to
+ModuleDescription rows whose module's hierarchy `subjectArea` is in the selection. Because a study
+program lives only in `hierarchy.json`, `listModuleDescriptions` MUST resolve the selection to a
+module-id set via `moduleIdsForSubjectAreas` and MUST apply it as a `moduleId IN (…)` predicate
+inside the same `where` used by both the page query and `count`, so `total` and pagination stay
+consistent. WHEN no study program is selected, the handler MUST add no study-program predicate. WHEN
+a selection matches no catalog module, the handler MUST return an empty `items` list and a `total` of
+zero. The selection MUST combine with `indexStatus`, `moduleId`, and favorites-only filters. A
+ModuleDescription whose module has no hierarchy `subjectArea` MUST NOT match a selection, and the
+handler MUST NOT invent a label for it (S-MOD-18).
+
+**Upstream:** R-MOD-44
 
 **S-MOD-02 (Event-Driven):** WHEN `listModuleDescriptions` runs, the handler MUST call
 `requireExtractorPlus` and MUST return paginated ModuleDescription rows with optional `indexStatus`,
@@ -545,6 +575,8 @@ the header's navigator and the body's definition read the same index.
 | S-MOD-16 | R-MOD-16, R-MOD-18 | `moduleCatalog.test.ts` — hierarchy faculty/subjectArea on results; UI muted subtitle optional |
 | S-MOD-17 | R-MOD-17 | `moduleCatalog.test.ts` — faculty → subjectArea → title → moduleId; null org as empty; bare compare |
 | S-MOD-18 | R-MOD-18 | `moduleCatalog.test.ts` — null when omitted; no invented “Unclassified”; hierarchy over JSON org |
+| S-MOD-43 | R-MOD-43 | `moduleCatalogFilter.test.ts` — facet grouping, dedupe, no invented labels; `moduleCatalog.test.ts` — browse with blank query, narrow/unite selections, exclude missing subject area, result cap, `listSubjectAreaFacets`; `StudyProgramFilter.test.tsx` — grouped dropdown, selection, search, empty state |
+| S-MOD-44 | R-MOD-44 | `moduleCatalog.test.ts` — `moduleIdsForSubjectAreas` resolves/unions selections, empty selection yields no ids, modules without subject area never resolve; `moduleDescriptionFavorite.test.ts` — list applies a `moduleId IN (…)` predicate and skips it when empty |
 | S-MOD-02 | R-MOD-02 | Gap |
 | S-MOD-25 | R-MOD-25, R-MOD-18 | `moduleCatalog.test.ts` — `getModuleSearchEntry`; Modules table UI optional |
 | S-MOD-26 | R-MOD-26 | Gap (list UI optional) |
