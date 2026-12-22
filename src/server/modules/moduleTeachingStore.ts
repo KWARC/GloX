@@ -31,8 +31,7 @@ export async function lockTeachingModule(tx: Prisma.TransactionClient, id: strin
 export async function readModuleTeachingGraph(
   tx: Prisma.TransactionClient,
   subjects?: readonly string[],
-): Promise<TeachingGraphTriple[]> {
-  if (subjects?.length === 0) return [];
+): Promise<TeachingGraphTriple[]> {  if (subjects?.length === 0) return [];
   const links = (await tx.triple.findMany({
     where: {
       ...(subjects ? { subject: { in: [...subjects] } } : {}),
@@ -52,8 +51,41 @@ export async function readModuleTeachingGraph(
   return [...links, ...children];
 }
 
-export async function deleteModuleTeachingGraph(
+/**
+ * The reverse of `readModuleTeachingGraph`: every module that classifies one of these symbols.
+ * `Triple.object` is indexed, so the symbol lookup is a lookup rather than a scan; only the
+ * matched concept–dimension nodes are then expanded. The graph is stored per module (the subject
+ * is that module's document URI), so the caller maps subjects back to modules.
+ */
+export async function readTeachingGraphBySymbols(
   tx: Prisma.TransactionClient,
+  symbolUris: readonly string[],
+): Promise<TeachingGraphTriple[]> {
+  if (symbolUris.length === 0) return [];
+
+  // Step 1: the concept–dimension nodes that point at these symbols.
+  const nodeRows = await tx.triple.findMany({
+    where: { predicate: PO_SYMBOL, object: { in: [...new Set(symbolUris)] } },
+    select: tripleSelect,
+  });
+  const nodeIds = [...new Set(nodeRows.map((row) => row.subject))];
+  if (nodeIds.length === 0) return [];
+
+  // Step 2: the module edges that own those nodes, plus each node's dimension.
+  const [edges, dimensions] = await Promise.all([
+    tx.triple.findMany({
+      where: { predicate: { in: TEACHING_PREDICATE_VALUES }, object: { in: nodeIds } },
+      select: tripleSelect,
+    }),
+    tx.triple.findMany({
+      where: { subject: { in: nodeIds }, predicate: COGNITIVE_DIMENSION },
+      select: tripleSelect,
+    }),
+  ]);
+  return [...edges, ...nodeRows, ...dimensions];
+}
+
+export async function deleteModuleTeachingGraph(  tx: Prisma.TransactionClient,
   subject: string,
   nodes?: readonly string[],
 ) {

@@ -278,7 +278,8 @@ it("shows an other-module concept's definition without repeating its owner", asy
 it("opens another module's description from its chip, leaving the row alone", async () => {
   renderPanel();
   openGroup("Prerequisites");
-  const link = await screen.findByRole("link", { name: /module 42438/ });
+  // No catalog title in the fixture, so the chip's label and hover text fall back to the id.
+  const link = await screen.findByRole("link", { name: /42438/ });
   expect(link.getAttribute("href")).toBe("/module-description/42438");
   expect(link.getAttribute("target")).toBe("_blank");
   expect(link.getAttribute("rel")).toBe("noopener noreferrer");

@@ -2,6 +2,7 @@ import {
   deleteModuleTeachingGraph,
   lockTeachingModule,
   readModuleTeachingGraph,
+  readTeachingGraphBySymbols,
   updateModuleTeachingGraph,
 } from "@/server/modules/moduleTeachingStore";
 import prisma from "@/lib/prisma";
@@ -11,6 +12,7 @@ import {
   buildParagraphStatement,
   getModuleJson,
   getModuleSearchEntry,
+  getModuleTitles,
   searchModules,
   seedStatementsFromCatalog,
 } from "@/server/modules/moduleCatalog";
@@ -40,8 +42,11 @@ import {
   buildTeachingConcepts,
   isTeachingPredicate,
   moduleSubjectUri,
+  projectConceptModules,
   projectTeachingGraph,
+  type BloomDimension,
   type TeachingEdit,
+  type TeachingStatus,
   type ModuleTeachingConcepts,
 } from "@/lib/moduleTeachingPromise";
 import { selectModuleDescriptionsForBulkTexExport } from "@/lib/moduleDescriptionTexExport";
@@ -1195,9 +1200,21 @@ export const resolveReferencedConcepts = createServerFn({ method: "POST" })
     return result;
   });
 
+/**
+ * Titles for module ids, so a chip showing `42438` can name that module on hover. Ids the catalog
+ * does not know are omitted; the caller falls back to showing the id alone.
+ */
+export const resolveModuleTitles = createServerFn({ method: "POST" })
+  .inputValidator((data: { moduleIds: string[] }) => data)
+  .handler(async ({ data }): Promise<Record<string, string>> => {
+    await requireExtractorPlus();
+    const ids = [...new Set(data.moduleIds)].filter(Boolean).slice(0, MAX_REFERENCED_URIS);
+    if (ids.length === 0) return {};
+    return getModuleTitles(ids);
+  });
+
 /** All teaching-promise triples (allow-listed predicates), for the HEO RDF export. */
-export const listTeachingTriplesForExport = createServerFn({ method: "POST" }).handler(
-  async () => {
+export const listTeachingTriplesForExport = createServerFn({ method: "POST" }).handler(  async () => {
     await requireCuratorOrAdmin();
     return prisma.$transaction(
       (tx) => readModuleTeachingGraph(tx),
@@ -1205,3 +1222,80 @@ export const listTeachingTriplesForExport = createServerFn({ method: "POST" }).h
     );
   },
 );
+
+/** A module that classifies a concept, for the Review panel's module-relationship widgets. */
+export type ConceptModule = {
+  moduleId: string;
+  /** Module title for the hover tooltip; the id when the catalog has no title. */
+  title: string;
+  categories: { status: TeachingStatus; dimensions: BloomDimension[] }[];
+  dimensions: BloomDimension[];
+  mixed: boolean;
+};
+
+/**
+ * Maps each module document URI back to its module id. The triple subject is that URI, so this is
+ * how a reverse teaching graph is attributed to modules. Rows are few (one per module).
+ */
+async function moduleIdsBySubject(
+  subjects: readonly string[],
+): Promise<Map<string, string>> {
+  if (subjects.length === 0) return new Map();
+  const rows = await prisma.moduleDescription.findMany({
+    select: {
+      moduleId: true,
+      futureRepo: true,
+      modulesFilePath: true,
+      language: true,
+    },
+  });
+  const wanted = new Set(subjects);
+  const bySubject = new Map<string, string>();
+  for (const row of rows) {
+    const subject = moduleSubjectUri(row);
+    if (wanted.has(subject)) bySubject.set(subject, row.moduleId);
+  }
+  return bySubject;
+}
+
+/**
+ * Every module that classifies each of the given concepts, with that module's categories and
+ * Bloom dimensions. Only classifying modules appear; a module that merely declares a concept
+ * without classifying it is not a relationship.
+ */
+export const resolveConceptModules = createServerFn({ method: "POST" })
+  .inputValidator((data: { symbolUris: string[] }) => data)
+  .handler(async ({ data }): Promise<Record<string, ConceptModule[]>> => {
+    await requireExtractorPlus();
+    const uris = [...new Set(data.symbolUris)].slice(0, MAX_REFERENCED_URIS);
+    if (uris.length === 0) return {};
+
+    const graph = await prisma.$transaction(
+      (tx) => readTeachingGraphBySymbols(tx, uris),
+      { isolationLevel: "RepeatableRead" },
+    );
+    const bySymbol = projectConceptModules(graph);
+
+    // Subjects are module document URIs; map them back to module ids, then to titles.
+    const subjects = [...new Set([...bySymbol.values()].flat().map((relation) => relation.subject))];
+    const bySubject = await moduleIdsBySubject(subjects);
+
+    const result: Record<string, ConceptModule[]> = {};
+    for (const [symbol, relations] of bySymbol) {
+      result[symbol] = await Promise.all(
+        relations.map(async (relation) => {
+          const moduleId = bySubject.get(relation.subject) ?? "";
+          const entry = moduleId ? await getModuleSearchEntry(moduleId) : null;
+          return {
+            moduleId,
+            title: entry?.title ?? moduleId,
+            categories: relation.categories,
+            dimensions: relation.dimensions,
+            mixed: relation.mixed,
+          };
+        }),
+      );
+    }
+    return result;
+  });
+

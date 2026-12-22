@@ -5,8 +5,10 @@ import {
   MathHubDefinitionViewer,
   useMathHubDefinitions,
 } from "@/components/module-descriptions/MathHubDefinitionViewer";
+import { ConceptModuleWidgets } from "@/components/module-descriptions/ConceptModuleWidgets";
 import { ReviewConceptRow } from "@/components/module-descriptions/ReviewConceptRow";
 import type { ModuleDefinitionBlock } from "@/lib/moduleDefinitionExtracts";
+import type { ConceptModule } from "@/serverFns/moduleDescription.server";
 import {
   conceptSource,
   entryKey,
@@ -42,6 +44,11 @@ export type ReviewRowContext = {
   onToggleGroup: (group: ReviewGroupKey) => void;
   /** Opens the add-concept dialog for a status group; absent for Unclassified. */
   onAddConcept?: (group: TeachingStatus) => void;
+  /** Modules that classify each expanded concept, keyed by symbol URI. */
+  conceptModules?: Record<string, ConceptModule[]>;
+  conceptModulesLoading?: boolean;
+  /** Module titles by id, for the provenance chip's hover text. */
+  moduleTitles?: Record<string, string>;
 };
 
 export function itemKey(item: ReviewPanelItem<ModuleDefinitionBlock>): string {
@@ -97,6 +104,7 @@ export function ReviewItemView({
         entry: item.entry,
         sources: context.sources,
         moduleId: context.moduleId,
+        titles: context.moduleTitles,
         failed: context.sourcesFailed,
       })}
       expanded={expanded}
@@ -166,6 +174,14 @@ function ExpandedBody({
             ? "Looking up this concept…"
             : "Not found on MathHub or in any module."}
         </Text>
+      )}
+      {entry.kind !== "own" && (
+        <Box mt={6}>
+          <ConceptModuleWidgets
+            modules={context.conceptModules?.[entry.uri] ?? []}
+            loading={context.conceptModulesLoading}
+          />
+        </Box>
       )}
     </Box>
   );

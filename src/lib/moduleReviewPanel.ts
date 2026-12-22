@@ -31,11 +31,41 @@ export type ConceptSource = {
   href?: string;
   /** Accessible description of what `href` opens, for the link's name and tooltip. */
   hrefLabel?: string;
+  /** Human-readable module title, shown on hover in place of the bare id. */
+  title?: string;
+  /** How many further modules also own the concept; rendered as `+N`. */
+  extraOwners?: number;
 };
 
 /** Route of a module description page; the chip opens it in a new tab. */
 export function moduleDescriptionPath(moduleId: string): string {
   return `/module-description/${encodeURIComponent(moduleId)}`;
+}
+
+/** How much of a module title the compact chip and widget show. */
+export const MODULE_LABEL_MAX_CHARS = 16;
+
+/**
+ * The tail of a module title, for the compact chip and widget: `…machine learning`.
+ * Plain truncation to the last `maxChars` characters, with no word-boundary adjustment.
+ */
+export function moduleShortLabel(params: {
+  title?: string;
+  moduleId: string;
+  maxChars?: number;
+}): string {
+  const maxChars = params.maxChars ?? MODULE_LABEL_MAX_CHARS;
+  const title = params.title?.trim();
+  if (!title) return params.moduleId;
+  if (title.length <= maxChars) return title;
+  const tail = title.slice(title.length - maxChars).trim();
+  return tail ? `…${tail}` : params.moduleId;
+}
+
+/** The full hover text for a module chip or widget: `Introduction to machine learning (121767)`. */
+export function moduleHoverLabel(params: { title?: string; moduleId: string }): string {
+  const title = params.title?.trim();
+  return title ? `${title} (${params.moduleId})` : params.moduleId;
 }
 
 /** The subset of `ReferencedConceptSource` the panel needs to describe a referenced concept. */
@@ -57,16 +87,24 @@ export type ReferencedSource =
 const PENDING_SOURCE: ConceptSource = { kind: "pending", label: "looking up…" };
 const UNKNOWN_SOURCE: ConceptSource = { kind: "unknown", label: "not found" };
 
-function moduleChip(moduleIds: readonly string[], ownModuleId: string): ConceptSource {
+function moduleChip(
+  moduleIds: readonly string[],
+  ownModuleId: string,
+  titles: Record<string, string> | undefined,
+): ConceptSource {
   const [first, ...rest] = moduleIds;
   if (!first) return UNKNOWN_SOURCE;
   if (first === ownModuleId) return { kind: "this-module", label: "this module" };
+  const title = titles?.[first];
   return {
     kind: "other-module",
-    label: rest.length === 0 ? first : `${first} +${rest.length}`,
+    // The tail of the title reads better than a 5-digit id; fall back to the id without one.
+    label: moduleShortLabel({ title, moduleId: first }),
     // Opens the first owning module; the "+N" remainder is listed when the row expands.
     href: moduleDescriptionPath(first),
-    hrefLabel: `module ${first}`,
+    hrefLabel: moduleHoverLabel({ title, moduleId: first }),
+    title,
+    extraOwners: rest.length,
   };
 }
 
@@ -75,10 +113,12 @@ export function conceptSource(params: {
   entry: ReviewEntry<TeachingBlock>;
   sources: Record<string, ReferencedSource> | undefined;
   moduleId: string;
+  /** Module titles by id, for the chip's hover text. */
+  titles?: Record<string, string>;
   /** The lookup failed: stop showing "looking up…" for concepts it never answered. */
   failed?: boolean;
 }): ConceptSource {
-  const { entry, sources, moduleId, failed } = params;
+  const { entry, sources, moduleId, titles, failed } = params;
   if (entry.kind === "own") return { kind: "this-module", label: "this module" };
   const source = sources?.[entry.uri];
   if (!source) return failed ? UNKNOWN_SOURCE : PENDING_SOURCE;
@@ -90,7 +130,7 @@ export function conceptSource(params: {
       hrefLabel: "MathHub page for this concept",
     };
   }
-  if (source.kind === "modules") return moduleChip(source.moduleIds, moduleId);
+  if (source.kind === "modules") return moduleChip(source.moduleIds, moduleId, titles);
   return UNKNOWN_SOURCE;
 }
 

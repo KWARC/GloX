@@ -295,3 +295,20 @@ export async function getModuleSearchEntry(
     return entry;
   }
 }
+
+/**
+ * Titles for a batch of module ids, for tooltips that show a module's name instead of its number.
+ * Reads the in-memory index only — no per-module JSON fetch — so it stays cheap for many ids.
+ */
+export async function getModuleTitles(
+  moduleIds: readonly string[],
+): Promise<Record<string, string>> {
+  await ensureCatalogLoaded();
+  const wanted = new Set(moduleIds);
+  const titles: Record<string, string> = {};
+  for (const entry of searchIndex) {
+    if (!wanted.has(entry.moduleId) || !entry.title) continue;
+    titles[entry.moduleId] = entry.title;
+  }
+  return titles;
+}

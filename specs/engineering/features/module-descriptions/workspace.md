@@ -428,7 +428,9 @@ before this feature (flat definitions list; no widgets; no classification UI). I
 - **Concept rows are collapsed by default** (`buildReviewPanelView`, `moduleReviewPanel.ts`): a
   module can anticipate thousands of concepts, so every entry — definition card, MathHub concept,
   and other-module concept — renders as one row holding the concept widget and a provenance chip
-  (`this module`, `MathHub`, another module's id, `not found`, `looking up…`). A chip with a target
+  (`this module`, `MathHub`, another module's id, `not found`, `looking up…`). A chip for another
+  module MUST show the last 16 characters of that module's title prefixed with `…` (falling back to
+  the id when the catalog has no title), and MUST show the full `Title (moduleId)` on hover. A chip with a target
   MUST be a link that opens in a new tab: `MathHub` opens the MathHub page, and another module's id
   opens that module's `/module-description/<id>` page; both show the external-link icon, and the
   link MUST NOT toggle the row. Only the row whose
@@ -449,6 +451,15 @@ before this feature (flat definitions list; no widgets; no classification UI). I
   definition here (`assertSymbolUri` allows any well-formed symbol URI). The control MUST NOT
   collapse or expand the group, and the Unclassified group MUST NOT offer it — that group is the
   unclassified queue, not a chosen category.
+- **An expanded concept lists the modules that classify it** (`ConceptModuleWidgets`). One button per
+  classifying module shows that module's status icon (🔀 when the module assigns more than one
+  category — a legitimate state, e.g. Prerequisite for `understand` and Anticipated for `create`),
+  the last 16 characters of the module title, and that module's own Bloom dimensions; hovering MUST
+  show `Title (moduleId)`, and clicking MUST open that module's `/module-description/<id>` in a new
+  tab. Only modules with teaching triples for the concept appear — a module that merely declares it
+  is not a relationship — and the row MUST render nothing when no module classifies the concept.
+  `resolveConceptModules` MUST resolve these with a reverse lookup on `Triple.object` (indexed)
+  rather than scanning the teaching graph, then map each triple subject back to its module id.
 - **The workspace splits left/right with a draggable divider** (`PanelSplitter`,
   `modulePanelSplit.ts`). The left panel (Title, Inhalt, Lernziele, definitions) and the right panel
   (Review or Extract) MUST share the workspace at a user-adjustable ratio; the right panel's share

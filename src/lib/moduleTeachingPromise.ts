@@ -246,8 +246,66 @@ export function projectTeachingGraph(graph: readonly TeachingGraphTriple[]) {
   }));
 }
 
-export type TeachingBlock = {
-  id: string;
+/**
+ * One module's classification of one concept: the categories it assigns and, per category, the
+ * Bloom dimensions. A concept may sit in several categories at once (e.g. Prerequisite for
+ * `understand` and Anticipated for `create`) — that is a normal assignment, not a conflict.
+ */
+export type ConceptModuleRelation = {
+  /** The module's document URI, which is the triple subject. */
+  subject: string;
+  categories: { status: TeachingStatus; dimensions: BloomDimension[] }[];
+  /** Every dimension assigned, in canonical order, for the compact icon row. */
+  dimensions: BloomDimension[];
+  /** `true` when this module assigns more than one category. */
+  mixed: boolean;
+};
+
+/**
+ * Groups a reverse teaching graph by `(symbol, module)`, newest category order canonical.
+ * Callers map each `subject` back to a module id.
+ */
+export function projectConceptModules(
+  graph: readonly TeachingGraphTriple[],
+): Map<string, ConceptModuleRelation[]> {
+  const bySymbol = new Map<string, Map<string, Map<TeachingStatus, Set<BloomDimension>>>>();
+  for (const pair of readTeachingPairs(graph)) {
+    const status = statusOfPredicate(pair.predicate);
+    if (!status) continue;
+    const modules = bySymbol.get(pair.symbolUri) ?? new Map();
+    const categories = modules.get(pair.subject) ?? new Map<TeachingStatus, Set<BloomDimension>>();
+    const dimensions = categories.get(status) ?? new Set<BloomDimension>();
+    dimensions.add(pair.dimension);
+    categories.set(status, dimensions);
+    modules.set(pair.subject, categories);
+    bySymbol.set(pair.symbolUri, modules);
+  }
+
+  const result = new Map<string, ConceptModuleRelation[]>();
+  for (const [symbol, modules] of bySymbol) {
+    const relations = [...modules.entries()].map(([subject, categories]) => {
+      const ordered = TEACHING_STATUSES
+        .filter((status) => categories.has(status))
+        .map((status) => ({
+          status,
+          dimensions: BLOOM_ORDER.filter((dimension) => categories.get(status)!.has(dimension)),
+        }));
+      const union = new Set<BloomDimension>();
+      for (const category of ordered) for (const dimension of category.dimensions) union.add(dimension);
+      return {
+        subject,
+        categories: ordered,
+        dimensions: BLOOM_ORDER.filter((dimension) => union.has(dimension)),
+        mixed: ordered.length > 1,
+      };
+    });
+    relations.sort((a, b) => a.subject.localeCompare(b.subject));
+    result.set(symbol, relations);
+  }
+  return result;
+}
+
+export type TeachingBlock = {  id: string;
   statement: FloDownStatement;
   declaredSymbols?: readonly string[];
   declaredSymbolsInfo?: unknown;

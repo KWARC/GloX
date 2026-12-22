@@ -9,6 +9,7 @@ import type { ModuleDefinitionBlock } from "@/lib/moduleDefinitionExtracts";
 import {
   applyCollapseAll,
   buildReviewPanelView,
+  entryKey,
   nextCollapseAllAction,
   parseCollapsedGroups,
   REVIEW_COLLAPSED_GROUPS_KEY,
@@ -27,7 +28,12 @@ import {
   type TripleLike,
 } from "@/lib/moduleTeachingPromise";
 import type { FloDownStatement } from "@/types/floDown.types";
-import { resolveReferencedConcepts } from "@/serverFns/moduleDescription.server";
+import {
+  resolveConceptModules,
+  resolveModuleTitles,
+  resolveReferencedConcepts,
+  type ConceptModule,
+} from "@/serverFns/moduleDescription.server";
 import { Box, Button, Group, Paper, ScrollArea, TextInput } from "@mantine/core";
 import { useMediaQuery } from "@mantine/hooks";
 import { useQuery } from "@tanstack/react-query";
@@ -141,6 +147,51 @@ export function ModuleReviewPanel({
     staleTime: 5 * 60 * 1000,
   });
 
+  // Only expanded rows show module relationships, so only their concepts are looked up.
+  const expandedUris = useMemo(() => {
+    const uris = new Set<string>();
+    for (const group of REVIEW_GROUPS) {
+      for (const entry of panel[group]) {
+        if (entry.kind === "own") continue;
+        if (expandedKeys.has(entryKey(entry))) uris.add(entry.uri);
+      }
+    }
+    return [...uris];
+  }, [panel, expandedKeys]);
+
+  const { data: conceptModules, isFetching: modulesLoading } = useQuery({
+    queryKey: ["concept-modules", [...expandedUris].sort()],
+    queryFn: async () => {
+      const chunks = chunk(expandedUris, SOURCE_CHUNK_SIZE);
+      const results = await Promise.all(
+        chunks.map((uris) => resolveConceptModules({ data: { symbolUris: uris } })),
+      );
+      return Object.assign({}, ...results) as Record<string, ConceptModule[]>;
+    },
+    enabled: expandedUris.length > 0,
+    staleTime: 5 * 60 * 1000,
+  });
+
+  // Module ids that a chip could show, so hovering one can name the module.
+  const chipModuleIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const group of REVIEW_GROUPS) {
+      for (const entry of panel[group]) {
+        if (entry.kind === "own") continue;
+        const source = sources?.[entry.uri];
+        if (source?.kind === "modules") for (const id of source.moduleIds) ids.add(id);
+      }
+    }
+    return [...ids];
+  }, [panel, sources]);
+
+  const { data: moduleTitles } = useQuery({
+    queryKey: ["module-titles", [...chipModuleIds].sort()],
+    queryFn: () => resolveModuleTitles({ data: { moduleIds: chipModuleIds } }),
+    enabled: chipModuleIds.length > 0,
+    staleTime: 30 * 60 * 1000,
+  });
+
   const items = useMemo(
     () =>
       buildReviewPanelView({
@@ -192,6 +243,9 @@ export function ModuleReviewPanel({
       }),
     onToggleGroup: toggleGroup,
     onAddConcept: (group) => setAddTarget(group),
+    conceptModules,
+    conceptModulesLoading: modulesLoading,
+    moduleTitles,
   };
   return (
     <Paper

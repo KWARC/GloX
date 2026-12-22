@@ -7,7 +7,7 @@ import {
   type TripleLike,
 } from "@/lib/moduleTeachingPromise";
 import { SymbolStatusWidgets } from "@/components/module-descriptions/SymbolStatusWidgets";
-import { Badge, Box, Group, Paper, Text, UnstyledButton } from "@mantine/core";
+import { Badge, Box, Group, Paper, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import { IconChevronRight, IconExternalLink } from "@tabler/icons-react";
 import { useState, type MouseEvent, type ReactNode } from "react";
 
@@ -168,8 +168,17 @@ export function SourceChip({ source }: { source: ConceptSource }) {
     >
       <Text size="10px" style={{ whiteSpace: "nowrap" }}>
         {source.label}
+        {source.extraOwners ? ` +${source.extraOwners}` : ""}
       </Text>
     </Badge>
+  );
+  // A truncated title is not self-explanatory, so hovering names the module in full.
+  const labelled = source.hrefLabel ? (
+    <Tooltip label={source.hrefLabel} withArrow openDelay={300} multiline maw={320}>
+      {chip}
+    </Tooltip>
+  ) : (
+    chip
   );
   // A flex wrapper keeps the inline-grid badge centred; a block wrapper would add the line-box
   // baseline gap below it and push the chip off the row's centre line.
@@ -177,10 +186,10 @@ export function SourceChip({ source }: { source: ConceptSource }) {
     <Box pr={4} style={{ display: "flex", alignItems: "center" }}>
       {source.href ? (
         <AnchorChip href={source.href} label={source.hrefLabel ?? source.label}>
-          {chip}
+          {labelled}
         </AnchorChip>
       ) : (
-        chip
+        labelled
       )}
     </Box>
   );

@@ -5,6 +5,8 @@ import {
   conceptSource,
   entryKey,
   moduleDescriptionPath,
+  moduleHoverLabel,
+  moduleShortLabel,
   nextCollapseAllAction,
   parseCollapsedGroups,
   REVIEW_GROUPS,
@@ -96,9 +98,12 @@ describe("conceptSource", () => {
       conceptSource({ entry: { kind: "referenced", uri: other, label: "B" }, sources, moduleId: "62083" }),
     ).toEqual({
       kind: "other-module",
-      label: "42438 +1",
+      // No catalog title, so the id stands in for the label.
+      label: "42438",
       href: "/module-description/42438",
-      hrefLabel: "module 42438",
+      hrefLabel: "42438",
+      title: undefined,
+      extraOwners: 1,
     });
   });
 
@@ -111,6 +116,48 @@ describe("conceptSource", () => {
         moduleId: "62083",
       }).hrefLabel,
     ).toBe("MathHub page for this concept");
+  });
+
+  it("shows the tail of the module title and names it fully on hover", () => {
+    const other = "https://example.org/?m=m&s=B";
+    const sources = {
+      [other]: { kind: "modules" as const, moduleIds: ["121767"], block: referencedBlock() },
+    };
+    const entry = { kind: "referenced" as const, uri: other, label: "B" };
+    const source = conceptSource({
+      entry,
+      sources,
+      moduleId: "62083",
+      titles: { "121767": "Introduction to machine learning" },
+    });
+    // The chip carries the tail of the title; hover carries the whole thing plus the id.
+    expect(source.label).toBe("…machine learning");
+    expect(source.hrefLabel).toBe("Introduction to machine learning (121767)");
+    expect(source.title).toBe("Introduction to machine learning");
+    // An unknown id simply has no title; the chip falls back to the id.
+    const untitled = conceptSource({ entry, sources, moduleId: "62083" });
+    expect(untitled.title).toBeUndefined();
+    expect(untitled.label).toBe("121767");
+  });
+
+  it("truncates to the last 16 characters without splitting words", () => {
+    expect(moduleShortLabel({ title: "Introduction to machine learning", moduleId: "1" }))
+      .toBe("…machine learning");
+    // A short title is shown whole, with no ellipsis.
+    expect(moduleShortLabel({ title: "Analysis", moduleId: "1" })).toBe("Analysis");
+    // No title: the id stands in.
+    expect(moduleShortLabel({ title: undefined, moduleId: "121767" })).toBe("121767");
+    // Exactly 16 characters is not truncated.
+    expect(moduleShortLabel({ title: "1234567890123456", moduleId: "1" })).toBe("1234567890123456");
+    expect(moduleShortLabel({ title: "12345678901234567", moduleId: "1" }))
+      .toBe("…2345678901234567");
+  });
+
+  it("builds the hover label as title plus id", () => {
+    expect(moduleHoverLabel({ title: "Introduction to machine learning", moduleId: "121767" }))
+      .toBe("Introduction to machine learning (121767)");
+    // Without a title the id alone is the honest label.
+    expect(moduleHoverLabel({ moduleId: "121767" })).toBe("121767");
   });
 
   it("encodes a module id in the description path", () => {
