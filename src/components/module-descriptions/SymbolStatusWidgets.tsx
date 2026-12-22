@@ -35,6 +35,11 @@ type SymbolStatusWidgetsProps = {
   triples: readonly TripleLike[];
   /** No top margin; for use in place of a card title. */
   inline?: boolean;
+  /**
+   * Review-panel row density: only the first symbol is named and the rest collapse into a `+N`
+   * badge, so a row stays one line whatever the definition declares.
+   */
+  dense?: boolean;
   /** Symbols this module uses retain an Unclassified entry after the last assignment is cleared. */
   ownedUris?: ReadonlySet<string>;
   /** Scope the trigger to its review section; the dropdown always edits the entire concept. */
@@ -51,6 +56,7 @@ export function SymbolStatusWidgets({
   symbols,
   triples,
   inline = false,
+  dense = false,
   ownedUris,
   reviewGroup,
 }: SymbolStatusWidgetsProps) {
@@ -61,6 +67,7 @@ export function SymbolStatusWidgets({
   const [copiedUri, setCopiedUri] = useState<string | null>(null);
   const [openUri, setOpenUri] = useState<string | null>(null);
   const [advancedUri, setAdvancedUri] = useState<string | null>(null);
+  const [showAll, setShowAll] = useState(false);
   const categoriesByUri = useMemo(() => categoriesBySymbol(triples), [triples]);
 
   function closeDropdown() {
@@ -82,6 +89,10 @@ export function SymbolStatusWidgets({
 
   const definienda = symbols.filter((symbol) => symbol.declaredHere);
   const symrefs = symbols.filter((symbol) => !symbol.declaredHere);
+  const ordered = [...definienda, ...symrefs];
+  // Dense rows show one concept and summarize the rest; the full list stays one click away.
+  const visible = dense && !showAll ? ordered.slice(0, 1) : ordered;
+  const hidden = ordered.slice(visible.length);
 
   function renderSymbol(symbol: WidgetSymbol) {
     const categories = [...(categoriesByUri.get(symbol.uri) ?? [])];
@@ -118,7 +129,7 @@ export function SymbolStatusWidgets({
               <Button
                 type="button"
                 onClick={() => opened ? closeDropdown() : setOpenUri(symbol.uri)}
-                size={inline ? "compact-md" : "compact-xs"}
+                size={inline ? "compact-sm" : "compact-xs"}
                 variant="default"
                 c={inline ? "black" : undefined}
                 fw={inline || symbol.declaredHere ? 700 : 400}
@@ -231,20 +242,40 @@ export function SymbolStatusWidgets({
   }
 
   return (
-    <Box mt={inline ? 0 : "xs"} data-testid="symbol-status-widgets">
+    <Box mt={inline || dense ? 0 : "xs"} data-testid="symbol-status-widgets">
       {error && (
         <Alert color="red" p="xs" mb="xs">
           {error.message}
         </Alert>
       )}
-      <Group gap={4}>
-        {definienda.map(renderSymbol)}
-        {definienda.length > 0 && symrefs.length > 0 && (
+      <Group gap={4} wrap={dense ? "nowrap" : "wrap"}>
+        {visible.filter((symbol) => symbol.declaredHere).map(renderSymbol)}
+        {visible.some((symbol) => symbol.declaredHere) && symrefs.length > 0 && (
           <Text c="dimmed" size="sm" aria-hidden mx={2}>
             |
           </Text>
         )}
-        {symrefs.map(renderSymbol)}
+        {visible.filter((symbol) => !symbol.declaredHere).map(renderSymbol)}
+        {hidden.length > 0 && (
+          <Tooltip
+            label={hidden.map((symbol) => symbolNameFromUri(symbol.uri, symbol.label)).join(", ")}
+            multiline
+            maw={360}
+            withArrow
+            openDelay={300}
+          >
+            <Button
+              type="button"
+              size="compact-xs"
+              variant="subtle"
+              color="gray"
+              onClick={() => setShowAll(true)}
+              aria-label={`Show ${hidden.length} more concepts`}
+            >
+              +{hidden.length}
+            </Button>
+          </Tooltip>
+        )}
       </Group>
     </Box>
   );

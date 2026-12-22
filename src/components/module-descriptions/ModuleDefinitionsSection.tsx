@@ -35,6 +35,8 @@ type ModuleDefinitionsSectionProps = {
   moduleDescriptionId: string;
   definitionBlocks: ModuleDefinitionBlock[];
   canPreviewLatex?: boolean;
+  /** Panel width in pixels on desktop; the route's splitter owns it. Defaults to the old width. */
+  width?: number;
 };
 
 export function ModuleDefinitionsSection({
@@ -42,6 +44,7 @@ export function ModuleDefinitionsSection({
   moduleDescriptionId,
   definitionBlocks,
   canPreviewLatex = false,
+  width = 440,
 }: ModuleDefinitionsSectionProps) {
   const isTablet = useMediaQuery("(max-width: 768px)");
   const queryClient = useQueryClient();
@@ -190,7 +193,7 @@ export function ModuleDefinitionsSection({
   return (
     <>
       <Paper
-        w={isTablet ? undefined : 440}
+        w={isTablet ? undefined : width}
         shadow="xs"
         withBorder
         radius="md"

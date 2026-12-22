@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as VerifyRouteImport } from './routes/verify'
 import { Route as SymbolsRouteImport } from './routes/symbols'
 import { Route as SignupRouteImport } from './routes/signup'
+import { Route as ReviewHarnessRouteImport } from './routes/review-harness'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
@@ -39,6 +40,11 @@ const SymbolsRoute = SymbolsRouteImport.update({
 const SignupRoute = SignupRouteImport.update({
   id: '/signup',
   path: '/signup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReviewHarnessRoute = ReviewHarnessRouteImport.update({
+  id: '/review-harness',
+  path: '/review-harness',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
@@ -117,6 +123,7 @@ export interface FileRoutesByFullPath {
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/review-harness': typeof ReviewHarnessRoute
   '/signup': typeof SignupRoute
   '/symbols': typeof SymbolsRoute
   '/verify': typeof VerifyRoute
@@ -135,6 +142,7 @@ export interface FileRoutesByTo {
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/review-harness': typeof ReviewHarnessRoute
   '/signup': typeof SignupRoute
   '/symbols': typeof SymbolsRoute
   '/verify': typeof VerifyRoute
@@ -154,6 +162,7 @@ export interface FileRoutesById {
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/review-harness': typeof ReviewHarnessRoute
   '/signup': typeof SignupRoute
   '/symbols': typeof SymbolsRoute
   '/verify': typeof VerifyRoute
@@ -174,6 +183,7 @@ export interface FileRouteTypes {
     | '/forgot-password'
     | '/login'
     | '/reset-password'
+    | '/review-harness'
     | '/signup'
     | '/symbols'
     | '/verify'
@@ -192,6 +202,7 @@ export interface FileRouteTypes {
     | '/forgot-password'
     | '/login'
     | '/reset-password'
+    | '/review-harness'
     | '/signup'
     | '/symbols'
     | '/verify'
@@ -210,6 +221,7 @@ export interface FileRouteTypes {
     | '/forgot-password'
     | '/login'
     | '/reset-password'
+    | '/review-harness'
     | '/signup'
     | '/symbols'
     | '/verify'
@@ -229,6 +241,7 @@ export interface RootRouteChildren {
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   LoginRoute: typeof LoginRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  ReviewHarnessRoute: typeof ReviewHarnessRoute
   SignupRoute: typeof SignupRoute
   SymbolsRoute: typeof SymbolsRoute
   VerifyRoute: typeof VerifyRoute
@@ -260,6 +273,13 @@ declare module '@tanstack/react-router' {
       path: '/signup'
       fullPath: '/signup'
       preLoaderRoute: typeof SignupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/review-harness': {
+      id: '/review-harness'
+      path: '/review-harness'
+      fullPath: '/review-harness'
+      preLoaderRoute: typeof ReviewHarnessRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/reset-password': {
@@ -365,6 +385,7 @@ const rootRouteChildren: RootRouteChildren = {
   ForgotPasswordRoute: ForgotPasswordRoute,
   LoginRoute: LoginRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  ReviewHarnessRoute: ReviewHarnessRoute,
   SignupRoute: SignupRoute,
   SymbolsRoute: SymbolsRoute,
   VerifyRoute: VerifyRoute,

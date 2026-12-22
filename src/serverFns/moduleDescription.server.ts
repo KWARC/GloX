@@ -23,6 +23,7 @@ import {
   planUnmarkDuplicate,
 } from "@/server/modules/moduleDuplicateGuards";
 import { defaultDefsFilePath } from "@/lib/moduleDefsFilePath";
+import { mapWithConcurrency } from "@/lib/concurrency";
 import { composeModuleTexInputForExport } from "@/lib/moduleDescriptionTex";
 import {
   assertStatusTarget,
@@ -1070,6 +1071,15 @@ export const updateModuleDescriptionIndexStatus = createServerFn({
 // Re-export for queries that should only see document blocks
 export { documentFloDownBlockWhere };
 
+/** Upper bound on referenced URIs per lookup; the panel asks in chunks well below this. */
+export const MAX_REFERENCED_URIS = 2000;
+const MATHHUB_PROBE_CONCURRENCY = 8;
+const REFERENCED_CHUNK_SIZE = 50;
+
+type ReferencedBlocks = Prisma.FloDownBlockGetPayload<{
+  include: { moduleDescription: { select: { moduleId: true } } };
+}>[];
+
 export type ReferencedConceptSource =
   | { kind: "mathhub"; href: string }
   | {
@@ -1110,29 +1120,56 @@ async function existsOnMathHub(uri: string): Promise<boolean> {
 /**
  * Where a referenced (not owned) concept comes from: MathHub if it exists there, else the module
  * definition blocks that declare it (first block plus all owning modules), else unknown.
+ *
+ * A module can reference thousands of concepts, so lookups are bounded-concurrent and batched:
+ * one MathHub existence probe per URI (with a concurrency cap) and one Prisma query per chunk.
  */
 export const resolveReferencedConcepts = createServerFn({ method: "POST" })
   .inputValidator((data: { uris: string[] }) => data)
   .handler(async ({ data }) => {
     await requireExtractorPlus();
-    const result: Record<string, ReferencedConceptSource> = {};
-    const uris = [...new Set(data.uris)].slice(0, 100);
-    for (const uri of uris) {
-      if (await existsOnMathHub(uri)) {
-        result[uri] = { kind: "mathhub", href: mathHubHref(uri) };
-        continue;
-      }
+    const uris = [...new Set(data.uris)].slice(0, MAX_REFERENCED_URIS);
+    if (uris.length === 0) return {};
+
+    const onMathHub = new Set(
+      (await mapWithConcurrency(uris, MATHHUB_PROBE_CONCURRENCY, async (uri) =>
+        (await existsOnMathHub(uri)) ? uri : null,
+      )).filter((uri): uri is string => uri !== null),
+    );
+    const elsewhere = uris.filter((uri) => !onMathHub.has(uri));
+
+    // Chunked so one query never carries thousands of JSON array_contains filters.
+    const blocksByUri = new Map<string, ReferencedBlocks>();
+    for (let start = 0; start < elsewhere.length; start += REFERENCED_CHUNK_SIZE) {
+      const chunk = elsewhere.slice(start, start + REFERENCED_CHUNK_SIZE);
       const blocks = await prisma.floDownBlock.findMany({
         where: {
           moduleDescriptionId: { not: null },
           documentId: null,
           status: { not: "DISCARDED" },
-          declaredSymbolsInfo: { array_contains: [{ symbolUri: uri }] },
+          OR: chunk.map((uri) => ({
+            declaredSymbolsInfo: { array_contains: [{ symbolUri: uri }] },
+          })),
         },
         orderBy: { createdAt: "asc" },
         include: { moduleDescription: { select: { moduleId: true } } },
       });
-      const first = blocks[0];
+      for (const uri of chunk) {
+        const owned = blocks.filter((block) =>
+          declaredUrisFromJson(block.declaredSymbolsInfo).includes(uri),
+        );
+        if (owned.length > 0) blocksByUri.set(uri, owned);
+      }
+    }
+
+    const result: Record<string, ReferencedConceptSource> = {};
+    for (const uri of uris) {
+      if (onMathHub.has(uri)) {
+        result[uri] = { kind: "mathhub", href: mathHubHref(uri) };
+        continue;
+      }
+      const blocks = blocksByUri.get(uri);
+      const first = blocks?.[0];
       if (!first) {
         result[uri] = { kind: "unknown" };
         continue;

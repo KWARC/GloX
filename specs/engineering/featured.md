@@ -40,4 +40,5 @@ When adding a new featured spec, update this index and set `featured: true` in t
 
 **Accepted gaps across featured set:** all Test mapping rows Gap until Phase F tests; BUG-001
 (document ownership on FloDown mutations); BUG-002 (module definition shared FloDown auth);
-BUG-003 (symbol server auth/role gaps); BUG-004 (curation/LaTeX server auth gaps).
+BUG-003 (symbol server auth/role gaps); BUG-004 (curation/LaTeX server auth gaps); BUG-005
+(R-SYM-02 symbol-URI uniqueness has no database constraint).

@@ -41,7 +41,14 @@ function RootDocument({ children }: { children: React.ReactNode }) {
               padding="md"
               styles={{
                 main: {
-                  height: "calc(100dvh - 56px)",
+                  // The header is position:fixed, so AppShell offsets the content with padding-top
+                  // (--app-shell-header-offset). A padding shorthand would wipe that offset and
+                  // let the header cover the page, so keep the offset + gutter on top and drop
+                  // only the bottom gutter, which left a strip below the page Paper.
+                  padding:
+                    "calc(var(--app-shell-header-offset) + var(--mantine-spacing-md)) var(--mantine-spacing-md) 0",
+                  // Fill the viewport minus the header, without the old bottom gutter.
+                  height: "calc(100dvh - var(--app-shell-header-offset) - var(--mantine-spacing-md))",
                   overflow: "hidden",
                   display: "flex",
                   flexDirection: "column",

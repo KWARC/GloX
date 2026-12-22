@@ -1,5 +1,5 @@
 import { UnifiedSymbolicReference } from "@/server/document/SymbolicRef.types";
-import { SymbolSearchResult } from "@/server/useSymbolSearch";
+import { SymbolSearchResult, symbolSearchResultUri } from "@/server/useSymbolSearch";
 import {
   ActionIcon,
   Box,
@@ -47,7 +47,7 @@ export function SymbolicRef({
       onSelect({
         source: "DB",
         symbolName: selectedSymbol.symbolName,
-        symbolUri: selectedSymbol.symbolUri,
+        symbolUri: symbolSearchResultUri(selectedSymbol),
         futureRepo: selectedSymbol.futureRepo,
         filePath: selectedSymbol.filePath,
         fileName: selectedSymbol.fileName,
@@ -56,7 +56,7 @@ export function SymbolicRef({
     } else {
       onSelect({
         source: "MATHHUB",
-        uri: selectedSymbol.uri,
+        uri: symbolSearchResultUri(selectedSymbol),
       });
     }
   };

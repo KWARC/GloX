@@ -8,6 +8,9 @@ import { ModuleDefinitionsSection } from "@/components/module-descriptions/Modul
 import { ModuleDescriptionLatexModal } from "@/components/module-descriptions/ModuleDescriptionLatexModal";
 import { ModuleReviewPanel } from "@/components/module-descriptions/ModuleReviewPanel";
 import { ModuleStatementsSection } from "@/components/module-descriptions/ModuleStatementsSection";
+import { PanelSplitter, usePanelSplit } from "@/components/module-descriptions/PanelSplitter";
+import { splitWidths } from "@/lib/modulePanelSplit";
+import type { FloDownSymbolContext } from "@/components/FtmlPreview";
 import { eligibleMarkTargetIds, pickMarkCanonicalId } from "@/lib/moduleDuplicateHintDisplay";
 import { defaultDefsFilePath } from "@/lib/moduleDefsFilePath";
 import {
@@ -36,7 +39,6 @@ import {
   Badge,
   Box,
   Button,
-  Flex,
   Group,
   Loader,
   Modal,
@@ -52,7 +54,7 @@ import { useMediaQuery } from "@mantine/hooks";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { currentUser } from "@/server/auth/currentUser";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FloDownStatement } from "@/types/floDown.types";
 
 const PAGE_MODE_STORAGE_KEY = "glox:module-description-mode";
@@ -116,6 +118,25 @@ function ModuleDescriptionDetailPage() {
     queryKey: ["module-description", moduleId],
     queryFn: () => getModuleDescriptionPage({ data: { moduleId } }),
   });
+
+  // Split the workspace between the text panel and the definitions/review panel. The percentage
+  // is a browser-wide preference; the container is measured so both panels get exact pixel widths.
+  const splitRef = useRef<HTMLDivElement>(null);
+  const { rightPercent, setRightPercent, reset: resetSplit } = usePanelSplit();
+  const [splitWidth, setSplitWidth] = useState(0);
+  // Re-attach when the workspace first renders: it sits behind the loading and duplicate returns.
+  const workspaceVisible = Boolean(data) && !isLoading && !error;
+  useEffect(() => {
+    const element = splitRef.current;
+    if (!element) return;
+    setSplitWidth(element.getBoundingClientRect().width);
+    const observer = new ResizeObserver(([entry]) => {
+      setSplitWidth(entry.contentRect.width);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [workspaceVisible]);
+  const split = splitWidths(splitWidth, rightPercent);
 
   const createMutation = useMutation({
     mutationFn: () =>
@@ -268,6 +289,32 @@ function ModuleDescriptionDetailPage() {
     setDefsFilePath(defaultDefsFilePath(data?.searchEntry?.subjectArea));
   }, [data?.searchEntry?.subjectArea]);
 
+  // Every hook MUST stay above the early returns below, or a loading render calls fewer hooks
+  // than the loaded render and React throws "Rendered more hooks than during the previous render".
+  // Review cards mount their own FTML previews: give them the hover definitions the statements
+  // panel already has, so each definition does not re-fetch its symbol dependencies.
+  const reviewSymbolContext = useMemo((): FloDownSymbolContext | undefined => {
+    const blocks = data?.moduleDescription?.definitionBlocks;
+    const first = blocks?.[0];
+    if (!blocks || !first) return undefined;
+    return {
+      futureRepo: first.futureRepo,
+      filePath: first.filePath,
+      fileName: first.fileName,
+      language: first.language,
+      hoverDefinitions: blocks.map((block) => ({
+        cacheKey: block.id,
+        statement: block.statement,
+        declaredSymbols: block.declaredSymbols,
+        declaredSymbolsInfo: block.declaredSymbolsInfo,
+        futureRepo: block.futureRepo,
+        filePath: block.filePath,
+        fileName: block.fileName,
+        language: block.language,
+      })),
+    };
+  }, [data?.moduleDescription?.definitionBlocks]);
+
   if (isLoading) {
     return (
       <Group justify="center" p="xl">
@@ -310,7 +357,7 @@ function ModuleDescriptionDetailPage() {
       w="100%"
       style={{ overflow: "hidden", display: "flex", flexDirection: "column" }}
     >
-      <Box mb="md" style={{ flexShrink: 0 }}>
+      <Box mb="sm" style={{ flexShrink: 0 }}>
         <Group justify="space-between" m="xs" align="center" wrap="wrap">
           <Group gap="sm" align="center" wrap="wrap">
             <Title order={2}>{title}</Title>
@@ -576,41 +623,61 @@ function ModuleDescriptionDetailPage() {
           </Paper>
         </Stack>
       ) : isDuplicate ? null : (
-        <Flex
-          gap={isTablet ? "md" : "lg"}
-          style={{ flex: 1, minHeight: 0, overflow: "hidden" }}
-          direction={isTablet ? "column" : "row"}
+        <Box
+          ref={splitRef}
+          data-testid="panel-split"
+          style={{
+            flex: 1,
+            minHeight: 0,
+            overflow: "hidden",
+            display: "flex",
+            flexDirection: isTablet ? "column" : "row",
+            gap: isTablet ? "var(--mantine-spacing-md)" : 0,
+          }}
         >
           <Paper
-            flex={isTablet ? undefined : 1}
             shadow="xs"
             withBorder
             radius="md"
             style={{
               minHeight: isTablet ? "50%" : undefined,
+              minWidth: 0,
+              // The left panel takes whatever the right panel and divider leave.
+              flex: isTablet ? 1 : "1 1 auto",
+              width: isTablet ? undefined : split.left,
               overflow: "hidden",
               display: "flex",
               flexDirection: "column",
             }}
           >
             <Box style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
-              <Box p="md">
-                <ModuleStatementsSection
-                  moduleId={moduleId}
-                  moduleDescriptionId={mod.id}
-                  titleStatement={mod.titleStatement}
-                  inhaltStatement={mod.inhaltStatement}
-                  lernzieleStatement={mod.lernzieleStatement}
-                  futureRepo={mod.futureRepo}
-                  modulesFilePath={mod.modulesFilePath}
-                  defsFilePath={mod.defsFilePath}
-                  language={mod.language}
-                  definitionBlocks={mod.definitionBlocks}
-                  reviewTriples={reviewMode ? mod.triples : undefined}
-                />
-              </Box>
+              {/* No padding wrapper: the statements panel is a bordered surface that fills the
+                  left panel, exactly like the definitions panel on the right. An outer gutter
+                  here only added a white margin around it. */}
+              <ModuleStatementsSection
+                moduleId={moduleId}
+                moduleDescriptionId={mod.id}
+                titleStatement={mod.titleStatement}
+                inhaltStatement={mod.inhaltStatement}
+                lernzieleStatement={mod.lernzieleStatement}
+                futureRepo={mod.futureRepo}
+                modulesFilePath={mod.modulesFilePath}
+                defsFilePath={mod.defsFilePath}
+                language={mod.language}
+                definitionBlocks={mod.definitionBlocks}
+                reviewTriples={reviewMode ? mod.triples : undefined}
+              />
             </Box>
           </Paper>
+
+          {!isTablet && (
+            <PanelSplitter
+              containerRef={splitRef}
+              rightPercent={rightPercent}
+              onResize={setRightPercent}
+              onReset={resetSplit}
+            />
+          )}
 
           {reviewMode ? (
             <ModuleReviewPanel
@@ -623,7 +690,9 @@ function ModuleDescriptionDetailPage() {
                 mod.lernzieleStatement,
               ]}
               triples={mod.triples}
+              symbolContext={reviewSymbolContext}
               language={mod.language}
+              width={split.right}
             />
           ) : (
             <ModuleDefinitionsSection
@@ -631,9 +700,10 @@ function ModuleDescriptionDetailPage() {
               moduleDescriptionId={mod.id}
               definitionBlocks={mod.definitionBlocks}
               canPreviewLatex={canPreviewTex}
+              width={split.right}
             />
           )}
-        </Flex>
+        </Box>
       )}
 
       <Modal opened={deleteOpen} onClose={() => setDeleteOpen(false)} title="Delete module description?">

@@ -235,7 +235,7 @@ clear only that dimension; clearing the final dimension MUST leave the concept u
 Only symbols are classified; a definition itself is never classified.
 
 **R-MOD-37 (State-Driven):** WHILE in Review mode, the system MUST present the right panel in
-four always-visible groups — definitions with no classified symbol, together with the symbols
+four groups that are always listed — definitions with no classified symbol, together with the symbols
 that the module's Title, Inhalt, Lernziele, and definitions use but that have no status and that no
 definition of the module declares (**Unclassified**), **Main
 concepts**, **Anticipated lecture contents**, **Prerequisites** — and MUST list under the status
@@ -243,12 +243,17 @@ groups the concepts that this module's definitions declare (as the editable defi
 the classified concepts that no definition of this module declares (as read-only entries that
 state they are referenced, not owned by this module, with a **Remove** control that sets the
 status to none). The system MUST NOT allow editing a referenced concept.
+The system MUST keep every concept's definition collapsed until the reviewer expands that concept,
+because a module can anticipate thousands of concepts, and MUST let the reviewer collapse and expand
+each of the four groups; a collapsed concept or group MUST show how many concepts it holds. The
+system MUST let the reviewer filter the panel by concept name.
 WHEN a concept's dimensions span categories, the system MUST list it in each applicable status
 group, showing in each group only the dimensions assigned to that group, and MUST show its full
 definition in only one group (the first of Main, Anticipated, Prerequisite for which it is
 assigned); entries in the other groups MUST offer the same classification editor without repeating
 the definition.
-WHEN a referenced concept exists on MathHub, the system MUST show its definition, let the reviewer
+WHEN a referenced concept exists on MathHub, the system MUST show its definition once the reviewer
+expands that concept, let the reviewer
 move between its definitions when it has several, and offer a status widget for each concept the
 definition defines or uses; choosing a status adds that concept to the module. Setting the status of a symbol that the
 module itself uses to none MUST leave it listed as unclassified rather than removing it.

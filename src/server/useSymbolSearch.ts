@@ -18,6 +18,19 @@ export type SymbolSearchResult =
 const MIN_SEARCH_LENGTH = 2;
 const MATHHUB_RESULTS_LIMIT = 15;
 
+/**
+ * The symbol URI of a search result: a DB declaration's `symbolUri`, or a MathHub hit's `uri`.
+ * Every consumer that has to write or compare a symbol needs this narrowing.
+ */
+export function symbolSearchResultUri(result: SymbolSearchResult): string {
+  return result.source === "DB" ? result.symbolUri : result.uri;
+}
+
+/** A display name for a search result: the declared name, else the URI. */
+export function symbolSearchResultName(result: SymbolSearchResult): string {
+  return result.source === "DB" ? result.symbolName : result.uri;
+}
+
 export function useSymbolSearch(query: string, enabled: boolean = true) {
   const isSearchValid = query.trim().length >= MIN_SEARCH_LENGTH;
 

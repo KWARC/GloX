@@ -77,6 +77,13 @@ MUST reject the write IF any other non-discarded FloDown block already lists tha
 `declaredSymbolsInfo`. The check MUST re-read declaration records in the same transaction (no
 database unique index required).
 
+The guard is a **global** scan across every `FloDownBlock`, not scoped to the block's module or
+document, and it covers both write paths (`setDeclaredSymbolsInfo`, `addDeclaredSymbol`). Because
+`declaredSymbolsInfo` is a JSON column with no unique index, this is a read-then-write check with no
+database arbitration: two concurrent declarations of the same `symbolUri` can both pass before
+either commits. A `+N` owner count on a Review-mode provenance chip is therefore the visible symptom
+of an R-SYM-02 violation (a race, or a write path that bypassed the guard), not a supported state.
+
 **Upstream:** R-SYM-02
 
 **S-SYM-04 (Event-Driven):** WHEN `confirmSymbolNotDuplicate` succeeds, the system MUST set
@@ -161,6 +168,7 @@ at 20 groups per page and MUST NOT reorder unconfirmed groups after confirmed-no
 | ID | File(s) | Description |
 | --- | --- | --- |
 | BUG-003 | several list/search handlers | Role gates and/or auth missing relative to R-SYM-07 on some catalog list/search paths. Confirm/undo and MathHub duplicate are gated (`requireAdminOrCurator`). |
+| BUG-005 | `src/server/floDownBlockDeclaredSymbols.ts` | R-SYM-02 is enforced only by an application read-then-write scan; `declaredSymbolsInfo` is a JSON column with no unique index, so concurrent declarations of the same `symbolUri` can both commit. Fixing needs a normalized declaration table (or an advisory lock keyed on `symbolUri`). |
 
 ## Related docs
 

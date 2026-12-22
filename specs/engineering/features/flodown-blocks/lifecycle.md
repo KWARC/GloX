@@ -79,8 +79,10 @@ erDiagram
 
 | Field | Type | Notes |
 | --- | --- | --- |
+| `documentId` / `documentPageId` | FK, nullable | Set for a block extracted from a PDF `Document`; `null` for a module definition block. |
+| `moduleDescriptionId` | FK, nullable | **Ownership.** Set when the block is a definition of a `ModuleDescription`; `null` for a document block. A module *owns* its definition blocks through this column, and `onDelete: Cascade` removes them with the module. The two FKs are mutually exclusive in practice: a block belongs to a document **or** to a module description. |
 | `statement` | JSON (FTML) | `definition` or `paragraph` per `statement.type`. Local `uri` values are opaque FloDown symbol URIs after cutover (D-FTML-01 superseded). On persist, definition `for_symbols` is written as `[]`; FloDown still needs the key at `addElement` (rewrite fills it). |
-| `declaredSymbolsInfo` | JSON array | Declaration records this block **declares** (E-FTML-06 / D-FTML-04). Persist MUST NOT copy importing definienda into this list. |
+| `declaredSymbolsInfo` | JSON array | Declaration records this block **declares** (E-FTML-06 / D-FTML-04). Persist MUST NOT copy importing definienda into this list. One block declares many symbols; a `symbolUri` is declared by at most one non-discarded block (R-SYM-02). |
 | `declaredSymbols` | `string[]` | **Deprecated.** Unused by application code; retained for existing rows. |
 | `currentVersion` | int | Incremented on each edit |
 | Export identity | `futureRepo`, `filePath`, `fileName`, `language` | Set at creation from Document or module context |

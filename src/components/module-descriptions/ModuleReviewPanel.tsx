@@ -1,23 +1,39 @@
-import { FtmlPreview, type FloDownSymbolContext } from "@/components/FtmlPreview";
-import { MathHubDefinitionViewer } from "@/components/module-descriptions/MathHubDefinitionViewer";
-import { SymbolStatusWidgets } from "@/components/module-descriptions/SymbolStatusWidgets";
+import type { FloDownSymbolContext } from "@/components/FtmlPreview";
+import { AddConceptDialog } from "@/components/module-descriptions/AddConceptDialog";
+import {
+  itemKey,
+  ReviewItemView,
+  type ReviewRowContext,
+} from "@/components/module-descriptions/ReviewPanelItem";
 import type { ModuleDefinitionBlock } from "@/lib/moduleDefinitionExtracts";
+import {
+  applyCollapseAll,
+  buildReviewPanelView,
+  nextCollapseAllAction,
+  parseCollapsedGroups,
+  REVIEW_COLLAPSED_GROUPS_KEY,
+  REVIEW_GROUPS,
+  toggleCollapsedGroup,
+  type ReferencedSource,
+  type ReviewGroupKey,
+  type ReviewPanelItem,
+  type ReviewSearchText,
+} from "@/lib/moduleReviewPanel";
 import {
   blockSymbols,
   buildReviewPanel,
   moduleSymbolUris,
-  STATUS_EMOJI,
-  TEACHING_SECTION_HEADINGS,
-  type ReviewEntry,
+  type TeachingStatus,
   type TripleLike,
 } from "@/lib/moduleTeachingPromise";
 import type { FloDownStatement } from "@/types/floDown.types";
 import { resolveReferencedConcepts } from "@/serverFns/moduleDescription.server";
-import { Anchor, Badge, Box, Group, Paper, ScrollArea, Stack, Text } from "@mantine/core";
+import { Box, Button, Group, Paper, ScrollArea, TextInput } from "@mantine/core";
 import { useMediaQuery } from "@mantine/hooks";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { useMemo } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { IconChevronsDown, IconChevronsUp, IconSearch } from "@tabler/icons-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 type ModuleReviewPanelProps = {
   moduleId: string;
@@ -28,13 +44,41 @@ type ModuleReviewPanelProps = {
   symbolContext?: FloDownSymbolContext;
   /** Module language; the MathHub definition in this language is shown first. */
   language?: string;
+  /** Panel width in pixels on desktop; the route's splitter owns it. Defaults to the old width. */
+  width?: number;
 };
 
-type GroupKey = "main" | "anticipated" | "prereq";
-const GROUPS: GroupKey[] = ["main", "anticipated", "prereq"];
-const ALL_GROUPS = ["unclassified", ...GROUPS] as const;
+const PANEL_WIDTH = 440;
+const GROUP_ROW_HEIGHT = 32;
+const EMPTY_ROW_HEIGHT = 24;
+/** Collapsed rows are one line; expanded rows are measured once mounted. */
+const ESTIMATED_ROW_HEIGHT = 34;
+const ROW_GAP = 4;
+/**
+ * Above this many rows the list virtualizes. Below it, plain rendering keeps DOM order, focus, and
+ * `aria-expanded` predictable; a curated module usually stays under it.
+ */
+const VIRTUALIZE_THRESHOLD = 150;
 
-/** Review-mode right panel (S-MOD-37): Unclassified, Main, Anticipated, Prerequisites. */
+/** Text a row matches against: definition text plus concept names, or the referenced concept. */
+const searchText: ReviewSearchText<ModuleDefinitionBlock> = (entry) =>
+  entry.kind === "own"
+    ? [entry.block.originalText, ...blockSymbols(entry.block).map((symbol) => symbol.label)]
+    : [entry.label, entry.uri];
+
+/** Referenced URIs per request: well under the server's `MAX_REFERENCED_URIS`. */
+const SOURCE_CHUNK_SIZE = 200;
+
+/** Splits a list into fixed-size chunks. */
+function chunk<T>(items: readonly T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let start = 0; start < items.length; start += size) {
+    chunks.push(items.slice(start, start + size));
+  }
+  return chunks;
+}
+
+/** Review-mode right panel (S-MOD-37): collapsible Unclassified, Main, Anticipated, Prereq groups. */
 export function ModuleReviewPanel({
   moduleId,
   moduleDescriptionId,
@@ -43,8 +87,23 @@ export function ModuleReviewPanel({
   triples,
   symbolContext,
   language = "de",
+  width = PANEL_WIDTH,
 }: ModuleReviewPanelProps) {
   const isTablet = useMediaQuery("(max-width: 768px)");
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState("");
+  const [collapsed, setCollapsed] = useState<Set<ReviewGroupKey>>(() =>
+    parseCollapsedGroups(null),
+  );
+  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
+  /** Group whose add-concept dialog is open; `null` when closed. */
+  const [addTarget, setAddTarget] = useState<TeachingStatus | null>(null);
+
+  // One browser-wide preference, read after mount so the server markup stays stable.
+  useEffect(() => {
+    setCollapsed(parseCollapsedGroups(window.localStorage.getItem(REVIEW_COLLAPSED_GROUPS_KEY)));
+  }, []);
+
   const panel = useMemo(
     () => buildReviewPanel({ blocks: definitionBlocks, triples, statements }),
     [definitionBlocks, triples, statements],
@@ -56,124 +115,87 @@ export function ModuleReviewPanel({
     [statements, definitionBlocks],
   );
 
+  // Only concepts whose card can show a body are looked up: referenced ones.
   const referencedUris = useMemo(
-    () =>
-      ALL_GROUPS.flatMap((group) =>
-        panel[group].flatMap((entry) => (entry.kind === "referenced" ? [entry.uri] : [])),
+    () => [
+      ...new Set(
+        REVIEW_GROUPS.flatMap((group) =>
+          panel[group].flatMap((entry) => (entry.kind === "referenced" ? [entry.uri] : [])),
+        ),
       ),
+    ],
     [panel],
   );
-  const { data: sources } = useQuery({
+
+  const { data: sources, isError: sourcesFailed } = useQuery({
     queryKey: ["referenced-concepts", [...referencedUris].sort()],
-    queryFn: () => resolveReferencedConcepts({ data: { uris: referencedUris } }),
+    // Chunked so every concept resolves; the server caps each request on its own.
+    queryFn: async () => {
+      const chunks = chunk(referencedUris, SOURCE_CHUNK_SIZE);
+      const results = await Promise.all(
+        chunks.map((uris) => resolveReferencedConcepts({ data: { uris } })),
+      );
+      return Object.assign({}, ...results) as Record<string, ReferencedSource>;
+    },
     enabled: referencedUris.length > 0,
     staleTime: 5 * 60 * 1000,
   });
 
-  function renderCard(block: ModuleDefinitionBlock, group?: GroupKey) {
-    return (
-      <Paper key={block.id} withBorder p={6} radius="sm" data-testid="review-card">
-        <FtmlPreview
-          docId={block.id}
-          ftmlAst={block.statement}
-          declaredSymbols={block.declaredSymbols}
-          declaredSymbolsInfo={block.declaredSymbolsInfo}
-          symbolContext={symbolContext}
-        />
-        <SymbolStatusWidgets
-          moduleId={moduleId}
-          moduleDescriptionId={moduleDescriptionId}
-          symbols={blockSymbols(block)}
-          triples={triples}
-          ownedUris={ownedUris}
-          reviewGroup={group}
-        />
-      </Paper>
-    );
+  const items = useMemo(
+    () =>
+      buildReviewPanelView({
+        panel,
+        query,
+        collapsed,
+        searchText,
+      }),
+    [panel, query, collapsed],
+  );
+
+
+  function toggleGroup(group: ReviewGroupKey) {
+    setCollapsed((current) => {
+      const next = toggleCollapsedGroup(current, group);
+      window.localStorage.setItem(REVIEW_COLLAPSED_GROUPS_KEY, JSON.stringify([...next]));
+      return next;
+    });
   }
 
-  function renderEntry(entry: ReviewEntry<ModuleDefinitionBlock>, group?: GroupKey) {
-    if (entry.kind === "own") return renderCard(entry.block, group);
-    if (entry.kind === "compact") return (
-      <SymbolStatusWidgets
-        key={entry.uri}
-        moduleId={moduleId}
-        moduleDescriptionId={moduleDescriptionId}
-        symbols={[{ uri: entry.uri, label: entry.label }]}
-        triples={triples}
-        ownedUris={ownedUris}
-        reviewGroup={entry.status}
-        inline
-      />
-    );
-    const source = sources?.[entry.uri];
-    return (
-      <Paper key={entry.uri} withBorder p={6} radius="sm" data-testid="referenced-card">
-        <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
-          <Box style={{ minWidth: 0 }}>
-          <SymbolStatusWidgets
-            moduleId={moduleId}
-            moduleDescriptionId={moduleDescriptionId}
-            symbols={[{ uri: entry.uri, label: entry.label }]}
-            triples={triples}
-            ownedUris={ownedUris}
-            reviewGroup={group}
-            inline
-          />
-          </Box>
-          {source?.kind === "mathhub" ? (
-            <Anchor size="xs" style={{ whiteSpace: "nowrap" }} href={source.href} target="_blank" rel="noopener noreferrer">
-              from mathhub
-            </Anchor>
-          ) : !source || source.kind === "unknown" ? (
-            <Text size="xs" c="dimmed" ta="right">
-              {source ? "not found on MathHub or in any module" : "looking up…"}
-            </Text>
-          ) : null}
-        </Group>
-        {source?.kind === "mathhub" && (
-          <MathHubDefinitionViewer
-            moduleId={moduleId}
-            moduleDescriptionId={moduleDescriptionId}
-            symbolUri={entry.uri}
-            language={language}
-            triples={triples}
-            ownedUris={ownedUris}
-          />
-        )}
-        {source?.kind === "modules" && (
-          <Box mt="xs">
-            <FtmlPreview
-              docId={source.block.id}
-              ftmlAst={source.block.statement}
-              declaredSymbols={source.block.declaredSymbols}
-              declaredSymbolsInfo={source.block.declaredSymbolsInfo}
-              symbolContext={symbolContext}
-            />
-            <Group gap={6} mt="xs">
-              <Text size="xs" c="dimmed">
-                Defined in:
-              </Text>
-              {source.moduleIds.map((id) => (
-                <Link
-                  key={id}
-                  to="/module-description/$moduleId"
-                  params={{ moduleId: id }}
-                  style={{ fontSize: "var(--mantine-font-size-xs)" }}
-                >
-                  {id}
-                </Link>
-              ))}
-            </Group>
-          </Box>
-        )}
-      </Paper>
-    );
+  // One control for all four groups; it flips only once everything is collapsed.
+  const collapseAction = nextCollapseAllAction(collapsed);
+
+  function toggleAllGroups() {
+    setCollapsed((current) => {
+      const next = applyCollapseAll(current);
+      window.localStorage.setItem(REVIEW_COLLAPSED_GROUPS_KEY, JSON.stringify([...next]));
+      return next;
+    });
+    setExpandedKeys(new Set());
   }
 
+  const context: ReviewRowContext = {
+    moduleId,
+    moduleDescriptionId,
+    triples,
+    ownedUris,
+    symbolContext,
+    language,
+    sources: sources as Record<string, ReferencedSource> | undefined,
+    sourcesFailed,
+    expandedKeys,
+    onToggleExpanded: (key) =>
+      setExpandedKeys((current) => {
+        const next = new Set(current);
+        if (next.has(key)) next.delete(key);
+        else next.add(key);
+        return next;
+      }),
+    onToggleGroup: toggleGroup,
+    onAddConcept: (group) => setAddTarget(group),
+  };
   return (
     <Paper
-      w={isTablet ? undefined : 440}
+      w={isTablet ? undefined : width}
       shadow="xs"
       withBorder
       radius="md"
@@ -185,30 +207,114 @@ export function ModuleReviewPanel({
         flexDirection: "column",
       }}
     >
-      <ScrollArea style={{ flex: 1 }}>
-        <Stack gap="sm" p={6}>
-          {ALL_GROUPS.map((group) => (
-            <Box key={group}>
-              <Group gap="xs" mb="xs">
-                <Text fw={600} fz={24}>
-                  {STATUS_EMOJI[group === "unclassified" ? "none" : group]}{" "}
-                  {TEACHING_SECTION_HEADINGS[group]}
-                </Text>
-                <Badge variant="light">{panel[group].length}</Badge>
-              </Group>
-              <Stack gap={4}>
-                {panel[group].length === 0 ? (
-                  <Text size="sm" c="dimmed">
-                    {group === "unclassified" ? "Nothing unclassified." : "None."}
-                  </Text>
-                ) : (
-                  panel[group].map((entry) => renderEntry(entry, group === "unclassified" ? undefined : group))
-                )}
-              </Stack>
-            </Box>
-          ))}
-        </Stack>
+      <Group gap="xs" wrap="nowrap" p={6} pb={2}>
+        <TextInput
+          size="xs"
+          flex={1}
+          value={query}
+          onChange={(event) => setQuery(event.currentTarget.value)}
+          placeholder="Filter concepts"
+          aria-label="Filter concepts"
+          leftSection={<IconSearch size={12} />}
+          leftSectionWidth={24}
+          leftSectionPointerEvents="none"
+        />
+        <Button
+          size="compact-xs"
+          variant="default"
+          onClick={toggleAllGroups}
+          aria-label={
+            collapseAction === "expand" ? "Expand all groups" : "Collapse all groups"
+          }
+          title={collapseAction === "expand" ? "Expand all groups" : "Collapse all groups"}
+          leftSection={
+            collapseAction === "expand" ? (
+              <IconChevronsDown size={12} aria-hidden />
+            ) : (
+              <IconChevronsUp size={12} aria-hidden />
+            )
+          }
+          px={6}
+        >
+          {collapseAction === "expand" ? "Expand all" : "Collapse all"}
+        </Button>
+      </Group>
+
+      <ScrollArea style={{ flex: 1 }} viewportRef={viewportRef} data-testid="review-scroll">
+        {items.length > VIRTUALIZE_THRESHOLD ? (
+          <VirtualReviewList items={items} context={context} scrollRef={viewportRef} width={width} />
+        ) : (
+          <Box px={6} pb={6}>
+            {items.map((item) => (
+              <Box key={itemKey(item)} py={ROW_GAP / 2}>
+                <ReviewItemView item={item} context={context} />
+              </Box>
+            ))}
+          </Box>
+        )}
       </ScrollArea>
+
+      {addTarget && (
+        <AddConceptDialog
+          opened
+          onClose={() => setAddTarget(null)}
+          group={addTarget}
+          moduleId={moduleId}
+          moduleDescriptionId={moduleDescriptionId}
+        />
+      )}
     </Paper>
+  );
+}
+
+
+function VirtualReviewList({
+  items,
+  context,
+  scrollRef,
+  width,
+}: {
+  items: ReviewPanelItem<ModuleDefinitionBlock>[];
+  context: ReviewRowContext;
+  scrollRef: React.RefObject<HTMLDivElement | null>;
+  width: number;
+}) {
+  const virtualizer = useVirtualizer({
+    count: items.length,
+    getScrollElement: () => scrollRef.current,
+    initialRect: { width, height: 800 },
+    estimateSize: (index) => {
+      const item = items[index];
+      if (item.type === "group") return GROUP_ROW_HEIGHT;
+      if (item.type === "empty") return EMPTY_ROW_HEIGHT;
+      return ESTIMATED_ROW_HEIGHT;
+    },
+    getItemKey: (index) => itemKey(items[index]),
+    overscan: 8,
+  });
+
+  return (
+    <Box style={{ height: virtualizer.getTotalSize(), position: "relative", width: "100%" }}>
+      {virtualizer.getVirtualItems().map((virtualRow) => {
+        const item = items[virtualRow.index];
+        return (
+          <Box
+            key={virtualRow.key}
+            data-index={virtualRow.index}
+            ref={virtualizer.measureElement}
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              width: "100%",
+              transform: `translateY(${virtualRow.start}px)`,
+              padding: `${ROW_GAP / 2}px 6px`,
+            }}
+          >
+            <ReviewItemView item={item} context={context} />
+          </Box>
+        );
+      })}
+    </Box>
   );
 }

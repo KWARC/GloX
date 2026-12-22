@@ -425,6 +425,42 @@ before this feature (flat definitions list; no widgets; no classification UI). I
   "referenced, not owned by this module", **Remove** that calls the same serverFn with `none`).
   A `compact` entry (a mixed concept's secondary group) renders just its widget, scoped to that
   group's category and dimensions, with no definition content.
+- **Concept rows are collapsed by default** (`buildReviewPanelView`, `moduleReviewPanel.ts`): a
+  module can anticipate thousands of concepts, so every entry — definition card, MathHub concept,
+  and other-module concept — renders as one row holding the concept widget and a provenance chip
+  (`this module`, `MathHub`, another module's id, `not found`, `looking up…`). A chip with a target
+  MUST be a link that opens in a new tab: `MathHub` opens the MathHub page, and another module's id
+  opens that module's `/module-description/<id>` page; both show the external-link icon, and the
+  link MUST NOT toggle the row. Only the row whose
+  chevron is open renders its definition body; several rows may be open at once, and the body MUST
+  be unmounted when closed, not hidden. `SymbolStatusWidgets` in a row uses `dense` mode: the first
+  symbol is named and the rest collapse into a `+N` control that reveals them.
+- **Group headers collapse.** Each of the four groups is a header showing its heading and concept
+  count; the open/closed state persists browser-wide in
+  `localStorage` under `glox:module-review-collapsed-groups` (Unclassified and Main open by
+  default). A group is always listed; a collapsed group MUST NOT render its rows. A single
+  collapse/expand-all button beside the filter box MUST act on all four groups at once and MUST
+  read **Collapse all** unless every group is already collapsed, in which case it reads
+  **Expand all** (a partially open panel therefore offers "collapse all").
+- **Each status group has an add control.** A plus button beside the group's count (`AddConceptDialog`)
+  MUST open a search over the local catalog and MathHub (`SymbolResult` / `useSymbolSearch`) and
+  MUST add the chosen symbol to that group by calling `setModuleSymbolStatus` with the group's
+  category, which writes the teaching triples. The symbol need not occur in this module or have a
+  definition here (`assertSymbolUri` allows any well-formed symbol URI). The control MUST NOT
+  collapse or expand the group, and the Unclassified group MUST NOT offer it — that group is the
+  unclassified queue, not a chosen category.
+- **The workspace splits left/right with a draggable divider** (`PanelSplitter`,
+  `modulePanelSplit.ts`). The left panel (Title, Inhalt, Lernziele, definitions) and the right panel
+  (Review or Extract) MUST share the workspace at a user-adjustable ratio; the right panel's share
+  is stored as a **percentage** in `localStorage` under `glox:module-description-split` (one
+  browser-wide entry, not per module) so the ratio survives a window resize, and it MUST be clamped
+  to `MIN_RIGHT_PERCENT`–`MAX_RIGHT_PERCENT`. Dragging the divider MUST resize both panels, and a
+  **double click** on the divider MUST restore `DEFAULT_RIGHT_PERCENT` (40%, the old fixed 440px).
+  The divider MUST also be adjustable from the keyboard (Arrow keys, Shift for a larger step, Home
+  to reset). Below the tablet breakpoint the panels stack and the divider MUST NOT render.
+- **The panel filters before it renders.** A filter box matches concept name, URI, and definition
+  text; groups the filter empties are hidden. Above `VIRTUALIZE_THRESHOLD` rows the list virtualizes
+  with `@tanstack/react-virtual`; below it the rows render plainly.
 - A **symbol widget** (`SymbolStatusWidgets`) is one compact, outlined button per symbol showing
   the category emoji (or 🔀 for a mixed concept), concept name, then selected Bloom icons. Hovering
   shows the symbol URI, with the per-category breakdown for a mixed concept. Its dropdown offers,
@@ -435,10 +471,30 @@ before this feature (flat definitions list; no widgets; no classification UI). I
   open and are unavailable for unclassified concepts. Status and dimension edits call
   `setModuleSymbolStatus` and invalidate `["module-description", moduleId]`. All widgets for the
   same symbol read the same module query data, including widgets inside MathHub definitions.
-- A referenced concept that exists on MathHub shows its definition(s) (**S-MOD-42**).
+- A referenced concept that exists on MathHub shows its definition(s) when its row is expanded
+  (**S-MOD-42**). `resolveReferencedConcepts` MUST answer every referenced URI the panel sends (up
+  to `MAX_REFERENCED_URIS`), probing MathHub with bounded concurrency
+  (`MATHHUB_PROBE_CONCURRENCY`) and querying declaring blocks in chunks
+  (`REFERENCED_CHUNK_SIZE`) rather than one sequential round trip per concept.
+- **Concept ownership is derived from `FloDownBlock`, not stored as a relation.** A module owns its
+  definition blocks through `FloDownBlock.moduleDescriptionId`; a block declares its symbols in
+  `declaredSymbolsInfo`. To answer "where does this concept come from", the handler scans **all**
+  non-discarded module blocks (`moduleDescriptionId` set, `documentId` null, status not
+  `DISCARDED`) whose `declaredSymbolsInfo` contains the `symbolUri`, then maps each hit to its
+  `moduleDescription.moduleId`. The scan is deliberately not scoped to the current module: it is how
+  the panel distinguishes `this module` from another module's id. A referenced concept is by
+  definition not declared by any block of the current module (`buildReviewPanel` places such
+  concepts as `own` entries instead), so `this module` is never produced for a referenced row. Under
+  R-SYM-02 a concept has exactly one owner; the chip's `+N` suffix reports the count when that
+  invariant is violated.
 
 **S-MOD-42 (Event-Driven):** WHILE a referenced concept exists on MathHub, `ModuleReviewPanel`
-MUST render `MathHubDefinitionViewer` in its card. `listMathHubDefinitions` MUST call
+MUST render `MathHubDefinitionViewer` in its card **when the reviewer expands that card**, and MUST
+NOT fetch the definition while the card is collapsed (`useMathHubDefinitions` takes `enabled`).
+When the symbol has more than one definition, the `← N of M →` navigator MUST render in the card's
+**header**, beside the concept widget, so an expanded card does not spend a whole line on it; the
+rendered definition stays in the body. The navigator's controls MUST NOT toggle the card.
+`listMathHubDefinitions` MUST call
 `requireCuratorOrAdmin` and return the definition URIs of the symbol from the FLAMS knowledge
 graph (`SELECT ?q WHERE { ?q ulo:defines <symbol> }` on `{VITE_FTML_SERVER_URL}/api/backend/query`,
 IRI percent-encoded by `encodeSparqlIri`), the module's language first. `getMathHubDefinition`
@@ -450,7 +506,8 @@ render only in an iframe with `sandbox="allow-same-origin"` (no scripts). The vi
 Previous / Next when the symbol has more than one definition and one status widget per definiendum
 and symref other than the concept itself; it MUST NOT add any concept to the module until the
 reviewer picks a status. The knowledge graph's `ulo:crossrefs` is incomplete and MUST NOT be used
-for symrefs.
+for symrefs. The viewer takes the shared `MathHubDefinitionsState` from `useMathHubDefinitions`, so
+the header's navigator and the body's definition read the same index.
 
 **Upstream:** R-MOD-37
 
@@ -503,9 +560,9 @@ for symrefs.
 | S-MOD-34 | R-MOD-36 | `moduleTeachingPromise.test.ts` — subject URI, predicate allow-list |
 | S-MOD-35 | R-MOD-34, R-MOD-36, R-MOD-38 | `moduleTeachingGuards.test.ts`, `moduleTeaching.test.ts`, `moduleTeachingGraph.test.ts`, `moduleTeachingStore.test.ts` — guards, transaction wiring, dimension transitions, per-dimension reassignment and stale mixed edits. Live PostgreSQL/auth: Gap |
 | S-MOD-36 | R-MOD-39 | `moduleTeaching.test.ts`, `moduleTeachingStore.test.ts` — shared lifecycle lock wiring and cleanup preserves unrelated rows |
-| S-MOD-37 | R-MOD-35, R-MOD-36, R-MOD-37 | `moduleTeachingPromise.test.ts` — symbols, status and category maps, mixed Review groups without duplicate definitions, concepts |
+| S-MOD-37 | R-MOD-35, R-MOD-36, R-MOD-37 | `moduleTeachingPromise.test.ts` — symbols, status and category maps, mixed Review groups without duplicate definitions, concepts. `moduleReviewPanel.test.ts` — collapsed rows, group split and persistence, filtering, source chips, thousands of rows |
 | S-MOD-38 | R-MOD-35, R-MOD-37, R-MOD-41 | `moduleTeaching.test.ts` — page payload contract |
-| S-MOD-39 | R-MOD-33, R-MOD-34, R-MOD-35, R-MOD-37, R-MOD-38 | `SymbolStatusWidgets.test.tsx`, `BloomDimensionButtons.test.tsx` — icon order, dropdown interaction, per-dimension view, mixed trigger and group scoping. Signed-in browser: Gap |
+| S-MOD-39 | R-MOD-33, R-MOD-34, R-MOD-35, R-MOD-37, R-MOD-38 | `SymbolStatusWidgets.test.tsx`, `BloomDimensionButtons.test.tsx` — icon order, dropdown interaction, per-dimension view, mixed trigger and group scoping. `ModuleReviewPanel.test.tsx` — groups collapsed/expanded by default, collapse/expand all (including the partial-state label), add-concept control per status group, several definitions open at once, provenance chips, filter, chip links. `modulePanelSplit.test.ts` — percentage parse/clamp, pointer-to-percent, width split. Signed-in browser: Gap |
 | S-MOD-42 | R-MOD-37 | `mathhubDefinition.test.ts` — URI checks, IRI encoding, ordering, symbols from a real fragment, srcdoc. Network calls and viewer UI: Gap |
 
 ## Open documentation gaps
