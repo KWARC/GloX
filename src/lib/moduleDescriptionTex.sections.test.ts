@@ -15,11 +15,11 @@ function paragraph(text: string): FloDownStatement {
 const STETIGKEIT = "http://mathhub.info?a=a&p=defs&d=s&l=de&s=Stetigkeit";
 const GRENZWERT = "http://mathhub.info?a=x&p=y&m=m&s=Grenzwert";
 
-const EMPTY: ModuleTeachingConcepts = { main: [], anticipated: [], prereq: [] };
+const EMPTY: ModuleTeachingConcepts = { teachingPromise: [], otherCompetency: [], prereq: [] };
 
 const concepts: ModuleTeachingConcepts = {
-  main: [{ uri: STETIGKEIT, label: "Stetigkeit" }],
-  anticipated: [],
+  teachingPromise: [{ uri: STETIGKEIT, label: "Stetigkeit" }],
+  otherCompetency: [],
   prereq: [{ uri: GRENZWERT, label: "Grenzwert" }],
 };
 
@@ -75,14 +75,14 @@ function under(statement: FloDownStatement, heading: string): Node[] {
 }
 
 describe("module TeX sections (S-MOD-40, R-MOD-40)", () => {
-  it("appends Main / Anticipated / Prerequisites after the existing three sections", () => {
+  it("appends Teaching promises / Other competencies / Prerequisites after the existing three sections", () => {
     const statement = buildModuleDescriptionStatement(baseInput({ concepts }));
     expect(headings(statement)).toEqual([
       "Title",
       "Inhalt",
       "Lernziele und Kompetenzen",
-      "Main concepts",
-      "Anticipated lecture contents",
+      "Teaching promises",
+      "Other competencies",
       "Prerequisites",
     ]);
   });
@@ -91,24 +91,24 @@ describe("module TeX sections (S-MOD-40, R-MOD-40)", () => {
     for (const input of [baseInput(), baseInput({ concepts: EMPTY })]) {
       const statement = buildModuleDescriptionStatement(input);
       expect(headings(statement).slice(3)).toEqual([
-        "Main concepts",
-        "Anticipated lecture contents",
+        "Teaching promises",
+        "Other competencies",
         "Prerequisites",
       ]);
-      expect(under(statement, "Main concepts")).toEqual([]);
+      expect(under(statement, "Teaching promises")).toEqual([]);
       expect(under(statement, "Prerequisites")).toEqual([]);
     }
   });
 
   it("lists each concept as a symbol link under its section", () => {
     const statement = buildModuleDescriptionStatement(baseInput({ concepts }));
-    const main = under(statement, "Main concepts");
-    expect(main).toHaveLength(1);
-    expect(main[0]).toEqual({
+    const promised = under(statement, "Teaching promises");
+    expect(promised).toHaveLength(1);
+    expect(promised[0]).toEqual({
       type: "paragraph",
       content: [{ type: "symref", uri: STETIGKEIT, content: ["Stetigkeit"] }],
     });
-    expect(under(statement, "Anticipated lecture contents")).toEqual([]);
+    expect(under(statement, "Other competencies")).toEqual([]);
     const prereq = under(statement, "Prerequisites");
     expect(JSON.stringify(prereq)).toContain(GRENZWERT);
   });
@@ -147,7 +147,7 @@ describe("duplicates follow the canonical (S-MOD-41, R-MOD-41)", () => {
     const serialized = JSON.stringify(statement);
     expect(serialized).toContain("Alias title");
     expect(serialized).toContain("canonical inhalt");
-    expect(JSON.stringify(under(statement, "Main concepts"))).toContain(STETIGKEIT);
+    expect(JSON.stringify(under(statement, "Teaching promises"))).toContain(STETIGKEIT);
     expect(JSON.stringify(under(statement, "Prerequisites"))).toContain(GRENZWERT);
   });
 
@@ -160,7 +160,7 @@ describe("duplicates follow the canonical (S-MOD-41, R-MOD-41)", () => {
       },
     );
     const statement = buildModuleDescriptionStatement(composed);
-    expect(under(statement, "Main concepts")).toEqual([]);
+    expect(under(statement, "Teaching promises")).toEqual([]);
     expect(under(statement, "Prerequisites")).toEqual([]);
   });
 });

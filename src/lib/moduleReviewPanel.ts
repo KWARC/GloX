@@ -8,18 +8,23 @@ import type {
 /**
  * View model for the Review-mode right panel (S-MOD-37). Pure: no React, no data fetching.
  *
- * The panel can hold thousands of anticipated / prerequisite concepts, so every concept is a
+ * The panel can hold thousands of other-competency / prerequisite concepts, so every concept is a
  * collapsed one-line row by default and only an expanded row renders a definition body.
  */
 
-export const REVIEW_GROUPS = ["unclassified", "main", "anticipated", "prereq"] as const;
+export const REVIEW_GROUPS = [
+  "unclassified",
+  "teachingPromise",
+  "otherCompetency",
+  "prereq",
+] as const;
 export type ReviewGroupKey = (typeof REVIEW_GROUPS)[number];
 
 /** Browser-wide Review-panel preferences, stored separately from the page mode key. */
 export const REVIEW_COLLAPSED_GROUPS_KEY = "glox:module-review-collapsed-groups";
 
-/** Groups that start open: the classification queue and the concepts already chosen as main. */
-export const DEFAULT_OPEN_GROUPS: readonly ReviewGroupKey[] = ["unclassified", "main"];
+/** Groups that start open: the classification queue and the concepts already promised. */
+export const DEFAULT_OPEN_GROUPS: readonly ReviewGroupKey[] = ["unclassified", "teachingPromise"];
 
 export type ConceptSourceKind = "this-module" | "mathhub" | "other-module" | "unknown" | "pending";
 
@@ -156,8 +161,8 @@ export function filterReviewPanel<B extends TeachingBlock>(params: {
       : entries;
   return {
     unclassified: filter(params.panel.unclassified),
-    main: filter(params.panel.main),
-    anticipated: filter(params.panel.anticipated),
+    teachingPromise: filter(params.panel.teachingPromise),
+    otherCompetency: filter(params.panel.otherCompetency),
     prereq: filter(params.panel.prereq),
   };
 }

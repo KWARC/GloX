@@ -8,14 +8,15 @@ import {
 import type { FloDownStatement } from "@/types/floDown.types";
 
 /**
- * Teaching-promise triples: a module links to a concept–dimension pair node.
- * Only symbols are classified; a definition block is never classified.
+ * Competency triples: a module links to a concept–dimension pair node. Every predicate runs
+ * module (subject) → competency pair node (object); `taughtIn` is the export-only union of the
+ * two teaching relations. Only symbols are classified; a definition block is never classified.
  */
 
 /** Predicate allow-list. The `Triple.predicate` column is plain text; adding one needs no migration. */
 export const TEACHING_PREDICATES = {
-  main: "hasMainConcept",
-  anticipated: "hasAnticipatedConcept",
+  teachingPromise: "teachingPromise",
+  otherCompetency: "otherCompetency",
   prereq: "hasPreReq",
 } as const;
 
@@ -30,15 +31,15 @@ export const TEACHING_PREDICATE_VALUES: TeachingPredicate[] =
 
 export const SYMBOL_STATUS_LABELS: Record<SymbolStatus, string> = {
   none: "None",
-  main: "Main concept",
-  anticipated: "Anticipated concept",
+  teachingPromise: "Teaching promise",
+  otherCompetency: "Other competency",
   prereq: "Prerequisite",
 };
 
 /** Emoji per status, shared by the symbol widgets and the review panel headings (UI only, not TeX). */
 export const STATUS_EMOJI: Record<SymbolStatus, string> = {
-  main: "⭐",
-  anticipated: "🎯",
+  teachingPromise: "⭐",
+  otherCompetency: "🎯",
   prereq: "🪜",
   none: "◯",
 };
@@ -46,8 +47,8 @@ export const STATUS_EMOJI: Record<SymbolStatus, string> = {
 /** Visible headings, shared by the review panel and the module TeX. */
 export const TEACHING_SECTION_HEADINGS = {
   unclassified: "Unclassified",
-  main: "Main concepts",
-  anticipated: "Anticipated lecture contents",
+  teachingPromise: "Teaching promises",
+  otherCompetency: "Other competencies",
   prereq: "Prerequisites",
 } as const;
 
@@ -105,8 +106,8 @@ export type StatementSymbol = ConceptRef;
 export type BlockSymbol = ConceptRef & { declaredHere: boolean };
 
 export type ModuleTeachingConcepts = {
-  main: ConceptRef[];
-  anticipated: ConceptRef[];
+  teachingPromise: ConceptRef[];
+  otherCompetency: ConceptRef[];
   prereq: ConceptRef[];
 };
 
@@ -249,7 +250,7 @@ export function projectTeachingGraph(graph: readonly TeachingGraphTriple[]) {
 /**
  * One module's classification of one concept: the categories it assigns and, per category, the
  * Bloom dimensions. A concept may sit in several categories at once (e.g. Prerequisite for
- * `understand` and Anticipated for `create`) — that is a normal assignment, not a conflict.
+ * `understand` and Other competency for `create`) — that is a normal assignment, not a conflict.
  */
 export type ConceptModuleRelation = {
   /** The module's document URI, which is the triple subject. */
@@ -395,8 +396,8 @@ export type ReviewEntry<B extends TeachingBlock> =
 
 export type ReviewPanel<B extends TeachingBlock> = {
   unclassified: ReviewEntry<B>[];
-  main: ReviewEntry<B>[];
-  anticipated: ReviewEntry<B>[];
+  teachingPromise: ReviewEntry<B>[];
+  otherCompetency: ReviewEntry<B>[];
   prereq: ReviewEntry<B>[];
 };
 
@@ -434,8 +435,8 @@ export function buildReviewPanel<B extends TeachingBlock>(input: {
   const labels = labelLookup(input.statements, input.blocks);
   const panel: ReviewPanel<B> = {
     unclassified: [],
-    main: [],
-    anticipated: [],
+    teachingPromise: [],
+    otherCompetency: [],
     prereq: [],
   };
 
@@ -486,7 +487,7 @@ export function buildTeachingConcepts(input: {
 }): ModuleTeachingConcepts {
   const categories = categoriesBySymbol(input.triples);
   const labels = labelLookup(input.statements, input.blocks);
-  const concepts: ModuleTeachingConcepts = { main: [], anticipated: [], prereq: [] };
+  const concepts: ModuleTeachingConcepts = { teachingPromise: [], otherCompetency: [], prereq: [] };
   const placed = new Set<string>();
 
   for (const block of input.blocks) {

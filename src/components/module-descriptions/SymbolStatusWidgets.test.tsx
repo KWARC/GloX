@@ -43,10 +43,10 @@ it("summarizes selected dimensions on the trigger and edits them inside the clas
     <MantineProvider env="test">
       <SymbolStatusWidgets moduleId="m" moduleDescriptionId="id"
         symbols={[{ uri, label: "Triangle" }]}
-        triples={[{ object: uri, predicate: "hasMainConcept", dimensions: ["remember", "analyse"] }]} />
+        triples={[{ object: uri, predicate: "teachingPromise", dimensions: ["remember", "analyse"] }]} />
     </MantineProvider>,
   );
-  const trigger = screen.getByRole("button", { name: "Triangle — Main concept — Remember, Analyse" });
+  const trigger = screen.getByRole("button", { name: "Triangle — Teaching promise — Remember, Analyse" });
   const text = within(trigger).getByText("Triangle");
   const status = within(trigger).getByText("⭐");
   const icons = Array.from(trigger.querySelectorAll("img"));
@@ -59,7 +59,7 @@ it("summarizes selected dimensions on the trigger and edits them inside the clas
 
   fireEvent.click(trigger);
   const dropdown = await screen.findByRole("dialog", { name: "Classification for Triangle" });
-  expect(within(within(dropdown).getByRole("button", { name: "Anticipated concept" })).getByText("🎯")).toBeTruthy();
+  expect(within(within(dropdown).getByRole("button", { name: "Other competency" })).getByText("🎯")).toBeTruthy();
   const row = within(dropdown).getByRole("group", { name: "Bloom dimensions for Triangle" });
   expect(within(row).getAllByRole("button")).toHaveLength(6);
   fireEvent.click(within(row).getByRole("button", { name: "Apply", pressed: false }));
@@ -77,7 +77,7 @@ it("reveals per-dimension controls on demand and prevents bulk edits when mixed"
         symbols={[{ uri, label: "Triangle" }]}
         triples={[
           { object: uri, predicate: "hasPreReq", dimensions: ["remember"] },
-          ...(mixed ? [{ object: uri, predicate: "hasMainConcept", dimensions: ["create"] as const }] : []),
+          ...(mixed ? [{ object: uri, predicate: "teachingPromise", dimensions: ["create"] as const }] : []),
         ]} />
     </MantineProvider>
   );
@@ -87,16 +87,16 @@ it("reveals per-dimension controls on demand and prevents bulk edits when mixed"
   expect(within(dropdown).queryByRole("group", { name: "Create" })).toBeNull();
   fireEvent.click(within(dropdown).getByRole("button", { name: "Assign by dimension" }));
   expect(within(dropdown).getAllByRole("group")).toHaveLength(6);
-  fireEvent.click(within(dropdown).getByRole("button", { name: "Create: Main concept", pressed: false }));
-  expect(setDimensionStatus).toHaveBeenCalledWith(uri, "create", "main");
+  fireEvent.click(within(dropdown).getByRole("button", { name: "Create: Teaching promise", pressed: false }));
+  expect(setDimensionStatus).toHaveBeenCalledWith(uri, "create", "teachingPromise");
 
   rerender(view(true));
   const trigger = screen.getByRole("button", { name: "Triangle — Mixed — Remember, Create" });
   expect(within(trigger).getByText("🔀")).toBeTruthy();
   expect(within(trigger).queryByText("Mixed")).toBeNull();
-  expect(within(dropdown).queryByRole("button", { name: "Main concept" })).toBeNull();
+  expect(within(dropdown).queryByRole("button", { name: "Teaching promise" })).toBeNull();
   expect(within(dropdown).getByRole("button", { name: "Remember: Prerequisite", pressed: true })).toBeTruthy();
-  expect(within(dropdown).getByRole("button", { name: "Create: Main concept", pressed: true })).toBeTruthy();
+  expect(within(dropdown).getByRole("button", { name: "Create: Teaching promise", pressed: true })).toBeTruthy();
   fireEvent.click(within(dropdown).getByRole("button", { name: "Create: None" }));
   expect(setDimensionStatus).toHaveBeenLastCalledWith(uri, "create", "none");
 });
@@ -109,7 +109,7 @@ it("shows only the Review group's dimensions on the trigger but edits every assi
         symbols={[{ uri, label: "Triangle" }]}
         triples={[
           { object: uri, predicate: "hasPreReq", dimensions: ["remember"] },
-          { object: uri, predicate: "hasMainConcept", dimensions: ["create"] },
+          { object: uri, predicate: "teachingPromise", dimensions: ["create"] },
         ]} />
     </MantineProvider>,
   );
@@ -118,5 +118,5 @@ it("shows only the Review group's dimensions on the trigger but edits every assi
     .toEqual(["/bloom-dimensions/Remember.svg"]);
   fireEvent.click(trigger);
   const dropdown = await screen.findByRole("dialog", { name: "Classification for Triangle" });
-  expect(within(dropdown).getByRole("button", { name: "Create: Main concept", pressed: true })).toBeTruthy();
+  expect(within(dropdown).getByRole("button", { name: "Create: Teaching promise", pressed: true })).toBeTruthy();
 });

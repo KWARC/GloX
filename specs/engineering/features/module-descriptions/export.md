@@ -59,7 +59,7 @@ Out of scope (sibling specs):
 **S-MOD-11 (Event-Driven):** WHEN Curator or Admin export runs for a row that is not a duplicate,
 `generateModuleDescriptionModuleTex` MUST produce sTeX for a file named `{moduleId}.{language}.tex`
 whose content is built from the three annotated statements under Title, Inhalt, and Lernziele und
-Kompetenzen section headings, followed by the Main concepts, Anticipated lecture contents, and
+Kompetenzen section headings, followed by the Teaching promises, Other competencies, and
 Prerequisites sections of S-MOD-40.
 
 **Upstream:** R-MOD-11
@@ -118,8 +118,8 @@ users; only Curator and Admin may invoke export.
 **Upstream:** R-MOD-15
 
 **S-MOD-40 (Event-Driven):** `buildModuleDescriptionStatement` MUST append, after Title, Inhalt,
-and Lernziele und Kompetenzen, level-Section headings **Main concepts**, **Anticipated lecture
-contents**, **Prerequisites** in that order, always present, each followed by one `symref`
+and Lernziele und Kompetenzen, level-Section headings **Teaching promises**, **Other
+competencies**, **Prerequisites** in that order, always present, each followed by one `symref`
 paragraph per concept of `GenerateModuleTexInput.concepts` (default: empty lists). The paragraph
 content is a `symref` to the concept URI with the concept label as text. A concept that belongs to
 more than one category appears once in each of its sections and MUST NOT be repeated within one
@@ -142,11 +142,12 @@ section, and keep calling `requireCuratorOrAdmin`.
 `listTeachingTriplesForExport` MUST enforce `requireCuratorOrAdmin` and load classification
 edges with their two ULO child edges in a consistent snapshot. `buildHeoTurtle` MUST emit
 complete pairs as Turtle blank nodes using file-scoped labels. Keep
-`http://mathhub.info/ontology/heo#` and `hasMainConcept`, `hasAnticipatedConcept`, and `hasPreReq`.
+`http://mathhub.info/ontology/heo#` and `teachingPromise`, `otherCompetency`, and `hasPreReq`.
 Each pair MUST link to its symbol with `ulo:po-symbol` and to its dimension with
-`ulo:cognitive-dimension`. Export-only `heo:teachingPromise` MUST link to the same Main and
-Anticipated pair nodes, not to Prerequisite nodes or a boolean. Neither the pair graph nor
-the derived teaching-promise links change the sTeX output.
+`ulo:cognitive-dimension`. Every predicate MUST take the module document URI as subject and the
+pair node as object. Export-only `heo:taughtIn` MUST additionally link each module to its
+`teachingPromise` and `otherCompetency` pair nodes, never to a Prerequisite node or a boolean.
+Neither the pair graph nor the derived `taughtIn` links change the sTeX output.
 
 **Upstream:** R-MOD-42
 

@@ -59,7 +59,6 @@ describe("Triple schema (S-MOD-33)", () => {
     expect(sql).toMatch(/CREATE UNIQUE INDEX[^;]*"Triple"\("subject",\s*"predicate",\s*"object"\)/);
     expect(sql).not.toMatch(/REFERENCES "ModuleDescription"|REFERENCES "FloDownBlock"/);
   });
-});
 
 describe("setModuleSymbolStatus (S-MOD-35, R-MOD-34, R-MOD-36)", () => {
   it("calls requireCuratorOrAdmin before touching data", () => {

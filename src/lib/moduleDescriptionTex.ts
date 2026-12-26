@@ -53,7 +53,7 @@ export type CanonicalTexStatements = Pick<
 > &
   Partial<Pick<GenerateModuleTexInput, "concepts">>;
 
-const NO_CONCEPTS: ModuleTeachingConcepts = { main: [], anticipated: [], prereq: [] };
+const NO_CONCEPTS: ModuleTeachingConcepts = { teachingPromise: [], otherCompetency: [], prereq: [] };
 
 /** Alias TeX: this module's title + canonical Inhalt/Lernziele; no alias definitions. */
 export function composeModuleTexInputForExport(
@@ -153,7 +153,7 @@ export function buildModuleDescriptionStatement(
   }
 
   const concepts = input.concepts ?? NO_CONCEPTS;
-  for (const key of ["main", "anticipated", "prereq"] as const) {
+  for (const key of ["teachingPromise", "otherCompetency", "prereq"] as const) {
     content.push(sectionHeading(TEACHING_SECTION_HEADINGS[key]));
     for (const concept of concepts[key]) {
       content.push({

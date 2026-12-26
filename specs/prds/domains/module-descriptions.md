@@ -115,7 +115,7 @@ status as read-only.
 **R-MOD-11 (Event-Driven):** WHEN a Curator or Admin exports a module description, the system MUST
 produce a module TeX file whose name is the module identifier plus language (for example
 `12345.de.tex`), structured under Title, Inhalt, and Lernziele und Kompetenzen sections from the
-annotated statements, followed by the Main concepts, Anticipated lecture contents, and
+annotated statements, followed by the Teaching promises, Other competencies, and
 Prerequisites sections of R-MOD-40. WHEN the description is marked as a duplicate of another, the module TeX MUST
 follow R-MOD-23 instead of using only that description’s own three annotated statements.
 
@@ -212,7 +212,7 @@ favorites.
 
 **R-MOD-33 (State-Driven):** WHILE an authenticated Extractor, Curator, or Admin works in a module
 description workspace, the system MUST offer the **Extract** mode, in which definitions are listed
-without any classification into main, anticipated, or prerequisite concepts. The workspace MUST
+without any classification into teaching promise, other competency, or prerequisite concepts. The workspace MUST
 open in Extract mode on a user's first visit, and afterwards in the mode the user last chose
 (one browser-wide preference, not per module).
 
@@ -227,22 +227,22 @@ Extractors would bypass curator review (same class as R-MOD-14/15).
 that is not marked as a duplicate, the system MUST show, below each of Title, Inhalt, and Lernziele
 und Kompetenzen and below each definition, one widget per symbol that the text uses or the
 definition declares, MUST show in each widget the symbol's current classification for this module
-(none, main concept, anticipated concept, or prerequisite), and MUST let the reviewer change that
+(none, teaching promise, other competency, or prerequisite), and MUST let the reviewer change that
 classification. All widgets for the same symbol MUST show the same assignments.
 WHILE the concept has one category, the widget MUST show that category's icon before the concept
 name and the selected Bloom icons after it, and its classification dropdown MUST show the category
 picker and the six Bloom buttons in a separate row with hover labels and accessible names. The
 dropdown MUST also offer an explicit **Assign by dimension** action.
 WHEN the reviewer chooses **Assign by dimension**, the dropdown MUST show one row per Bloom
-dimension, each offering None, Main concept, Anticipated concept, and Prerequisite, and MUST
+dimension, each offering None, Teaching promise, Other competency, and Prerequisite, and MUST
 identify the current category of each dimension.
 WHILE the concept's dimensions span categories, the widget MUST show 🔀 (accessible name
 **Mixed**) instead of one category icon, and MUST summarize each category's dimensions on hover
 alongside the symbol URI. The dropdown MUST open in the per-dimension view and MUST NOT offer
 category-wide edits.
 
-**R-MOD-36 (Event-Driven):** WHEN a Curator or Admin sets a symbol's status to main concept,
-anticipated concept, or prerequisite for the first time, the system MUST select Remember.
+**R-MOD-36 (Event-Driven):** WHEN a Curator or Admin sets a symbol's status to teaching promise,
+other competency, or prerequisite for the first time, the system MUST select Remember.
 WHILE classified, each `(module, symbol, Bloom dimension)` MUST have at most one category and
 each symbol MUST have at least one selected Bloom dimension. WHEN the reviewer changes the
 category of a uniformly classified concept, the system MUST retain the selected dimensions.
@@ -254,8 +254,8 @@ Only symbols are classified; a definition itself is never classified.
 **R-MOD-37 (State-Driven):** WHILE in Review mode, the system MUST present the right panel in
 four groups that are always listed — definitions with no classified symbol, together with the symbols
 that the module's Title, Inhalt, Lernziele, and definitions use but that have no status and that no
-definition of the module declares (**Unclassified**), **Main
-concepts**, **Anticipated lecture contents**, **Prerequisites** — and MUST list under the status
+definition of the module declares (**Unclassified**), **Teaching
+promises**, **Other competencies**, **Prerequisites** — and MUST list under the status
 groups the concepts that this module's definitions declare (as the editable definition cards) and
 the classified concepts that no definition of this module declares (as read-only entries that
 state they are referenced, not owned by this module, with a **Remove** control that sets the
@@ -266,7 +266,7 @@ each of the four groups; a collapsed concept or group MUST show how many concept
 system MUST let the reviewer filter the panel by concept name.
 WHEN a concept's dimensions span categories, the system MUST list it in each applicable status
 group, showing in each group only the dimensions assigned to that group, and MUST show its full
-definition in only one group (the first of Main, Anticipated, Prerequisite for which it is
+definition in only one group (the first of Teaching promise, Other competency, Prerequisite for which it is
 assigned); entries in the other groups MUST offer the same classification editor without repeating
 the definition.
 WHEN a referenced concept exists on MathHub, the system MUST show its definition once the reviewer
@@ -285,7 +285,7 @@ that module.
 
 **R-MOD-40 (Event-Driven):** WHEN a Curator or Admin exports or previews a module description, the
 module TeX MUST contain, below the existing Title, Inhalt, and Lernziele und Kompetenzen sections,
-the sections **Main concepts**, **Anticipated lecture contents**, and **Prerequisites** (always
+the sections **Teaching promises**, **Other competencies**, and **Prerequisites** (always
 present, in that order), each listing the module's symbols of that status as symbol links; a symbol
 whose dimensions span categories MUST appear once in each section for which it has an assignment,
 and symbols with no status MUST NOT appear. Definition TeX files and their names MUST remain as
@@ -297,7 +297,8 @@ the Title and file name remain the duplicate's own (**R-MOD-23** otherwise uncha
 
 **R-MOD-42 (Event-Driven):** WHEN a Curator or Admin downloads HEO RDF, the system MUST
 represent each classified concept–dimension pair as a MathHub-compatible blank node, and MUST
-link the teaching promise to every Main or Anticipated pair and no Prerequisite pair. The export
+link `heo:taughtIn` from the module to every teaching-promise and other-competency pair
+and to no prerequisite pair. The export
 MUST NOT emit a boolean teaching promise.
 
 ### Binding operator / compliance promises

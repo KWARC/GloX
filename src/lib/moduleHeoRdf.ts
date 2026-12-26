@@ -5,14 +5,15 @@ import {
   type TeachingGraphTriple,
 } from "@/lib/moduleTeachingPromise";
 
-/** Namespace for the HEO predicates (`heo:hasMainConcept`, …). Adjust here if the ontology IRI differs. */
+/** Namespace for the HEO predicates (`heo:teachingPromise`, …). Adjust here if the ontology IRI differs. */
 export const HEO_NAMESPACE = "http://mathhub.info/ontology/heo#";
 export const HEO_TTL_FILE_NAME = "module-descriptions-heo.ttl";
 
 /**
- * Derived export-only relation to each Main or Anticipated pair.
+ * Derived export-only union of the two teaching relations: this module covers this competency.
+ * Same direction as the stored edges (module → pair node), never emitted for prerequisites.
  */
-export const HEO_TEACHING_PROMISE_PREDICATE = "teachingPromise";
+export const HEO_TAUGHT_IN_PREDICATE = "taughtIn";
 
 function iri(value: string): string {
   return `<${value.replace(/[\u0000-\u0020<>"{}|^`\\]/g, (c) =>
@@ -35,7 +36,7 @@ export function buildHeoTurtle(triples: readonly TeachingGraphTriple[]): string 
     lines.add(`${subject} heo:${pair.predicate} ${node} .`);
     lines.add(`${node} ulo:po-symbol ${iri(pair.symbolUri)} ; ulo:cognitive-dimension ${iri(pair.dimensionIri)} .`);
     if (pair.predicate !== TEACHING_PREDICATES.prereq) {
-      lines.add(`${subject} heo:${HEO_TEACHING_PROMISE_PREDICATE} ${node} .`);
+      lines.add(`${subject} heo:${HEO_TAUGHT_IN_PREDICATE} ${node} .`);
     }
   }
   return [`@prefix heo: <${HEO_NAMESPACE}> .`, `@prefix ulo: <${ULO_NAMESPACE}> .`, "", ...lines, ""].join("\n");

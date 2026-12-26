@@ -26,7 +26,7 @@ import { useMemo, useState } from "react";
 
 export type WidgetSymbol = { uri: string; label: string; declaredHere?: boolean };
 
-const STATUS_OPTIONS: SymbolStatus[] = ["main", "anticipated", "prereq", "none"];
+const STATUS_OPTIONS: SymbolStatus[] = ["teachingPromise", "otherCompetency", "prereq", "none"];
 
 type SymbolStatusWidgetsProps = {
   moduleId: string;

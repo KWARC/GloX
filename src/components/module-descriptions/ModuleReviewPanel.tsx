@@ -84,7 +84,7 @@ function chunk<T>(items: readonly T[], size: number): T[][] {
   return chunks;
 }
 
-/** Review-mode right panel (S-MOD-37): collapsible Unclassified, Main, Anticipated, Prereq groups. */
+/** Review-mode right panel (S-MOD-37): collapsible Unclassified, Teaching promise, Other competency, Prereq groups. */
 export function ModuleReviewPanel({
   moduleId,
   moduleDescriptionId,

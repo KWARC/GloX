@@ -74,11 +74,11 @@ const inhalt = para(
 describe("predicates and subject (S-MOD-34)", () => {
   it("allow-lists exactly the three teaching predicates", () => {
     expect(TEACHING_PREDICATES).toEqual({
-      main: "hasMainConcept",
-      anticipated: "hasAnticipatedConcept",
+      teachingPromise: "teachingPromise",
+      otherCompetency: "otherCompetency",
       prereq: "hasPreReq",
     });
-    expect(isTeachingPredicate("hasMainConcept")).toBe(true);
+    expect(isTeachingPredicate("teachingPromise")).toBe(true);
     expect(isTeachingPredicate("hasPreReq")).toBe(true);
     expect(isTeachingPredicate("TeachingPromise")).toBe(false);
     expect(isTeachingPredicate("")).toBe(false);
@@ -151,11 +151,11 @@ describe("statementSymbols / blockSymbols (S-MOD-37)", () => {
 describe("statusBySymbol", () => {
   it("maps predicates to statuses and ignores unknown predicates", () => {
     const map = statusBySymbol([
-      { predicate: "hasMainConcept", object: STETIGKEIT },
+      { predicate: "teachingPromise", object: STETIGKEIT },
       { predicate: "hasPreReq", object: GRENZWERT },
       { predicate: "somethingElse", object: FUNKTION },
     ]);
-    expect(map.get(STETIGKEIT)).toBe("main");
+    expect(map.get(STETIGKEIT)).toBe("teachingPromise");
     expect(map.get(GRENZWERT)).toBe("prereq");
     expect(map.has(FUNKTION)).toBe(false);
   });
@@ -172,8 +172,8 @@ describe("buildReviewPanel (S-MOD-37, R-MOD-37)", () => {
     const panel = buildReviewPanel({ blocks: [], triples: [], statements: [para("Analysis I")] });
     expect(panel).toEqual({
       unclassified: [],
-      main: [],
-      anticipated: [],
+      teachingPromise: [],
+      otherCompetency: [],
       prereq: [],
     });
   });
@@ -181,17 +181,17 @@ describe("buildReviewPanel (S-MOD-37, R-MOD-37)", () => {
   it("puts a block with no classified symbol under unclassified (no derivation)", () => {
     const panel = buildReviewPanel({ blocks: [d1, d2], triples: [], statements });
     expect(ownIds(panel.unclassified)).toEqual(["d1", "d2"]);
-    expect(panel.main).toEqual([]);
+    expect(panel.teachingPromise).toEqual([]);
     expect(panel.prereq).toEqual([]);
   });
 
   it("places a block in the group of its declared symbol's status", () => {
     const panel = buildReviewPanel({
       blocks: [d1, d2],
-      triples: [{ predicate: "hasMainConcept", object: STETIGKEIT }],
+      triples: [{ predicate: "teachingPromise", object: STETIGKEIT }],
       statements,
     });
-    expect(panel.main).toEqual([{ kind: "own", block: d1 }]);
+    expect(panel.teachingPromise).toEqual([{ kind: "own", block: d1 }]);
     expect(ownIds(panel.unclassified)).toEqual(["d2"]);
   });
 
@@ -231,11 +231,11 @@ describe("buildReviewPanel (S-MOD-37, R-MOD-37)", () => {
       triples: [
         { predicate: "hasPreReq", object: GRENZWERT },
         { predicate: "hasPreReq", object: FUNKTION },
-        { predicate: "hasMainConcept", object: STETIGKEIT },
+        { predicate: "teachingPromise", object: STETIGKEIT },
       ],
       statements,
     });
-    expect(panel.main).toEqual([{ kind: "own", block: d1 }]);
+    expect(panel.teachingPromise).toEqual([{ kind: "own", block: d1 }]);
     expect(panel.prereq.map((e) => (e.kind === "referenced" ? e.label : "own"))).toEqual([
       "Funktion",
       "Grenzwert",
@@ -245,21 +245,21 @@ describe("buildReviewPanel (S-MOD-37, R-MOD-37)", () => {
   it("shows a mixed concept in each assigned group without duplicating its definition", () => {
     const triples = [
       { predicate: "hasPreReq", object: STETIGKEIT, dimensions: ["remember"] as const },
-      { predicate: "hasMainConcept", object: STETIGKEIT, dimensions: ["create", "apply"] as const },
+      { predicate: "teachingPromise", object: STETIGKEIT, dimensions: ["create", "apply"] as const },
       { predicate: "hasPreReq", object: GRENZWERT, dimensions: ["understand"] as const },
-      { predicate: "hasAnticipatedConcept", object: GRENZWERT, dimensions: ["apply"] as const },
+      { predicate: "otherCompetency", object: GRENZWERT, dimensions: ["apply"] as const },
     ];
     const input = { blocks: [d1], triples, statements };
     const panel = buildReviewPanel(input);
-    expect(panel.main).toEqual([{ kind: "own", block: d1 }]);
-    expect(panel.anticipated).toEqual([{ kind: "referenced", uri: GRENZWERT, label: "Grenzwert" }]);
+    expect(panel.teachingPromise).toEqual([{ kind: "own", block: d1 }]);
+    expect(panel.otherCompetency).toEqual([{ kind: "referenced", uri: GRENZWERT, label: "Grenzwert" }]);
     expect(panel.prereq).toEqual([
       { kind: "compact", status: "prereq", uri: GRENZWERT, label: "Grenzwert" },
       { kind: "compact", status: "prereq", uri: STETIGKEIT, label: "Stetigkeit" },
     ]);
     expect(buildTeachingConcepts(input)).toEqual({
-      main: [{ uri: STETIGKEIT, label: "Stetigkeit" }],
-      anticipated: [{ uri: GRENZWERT, label: "Grenzwert" }],
+      teachingPromise: [{ uri: STETIGKEIT, label: "Stetigkeit" }],
+      otherCompetency: [{ uri: GRENZWERT, label: "Grenzwert" }],
       prereq: [{ uri: STETIGKEIT, label: "Stetigkeit" }, { uri: GRENZWERT, label: "Grenzwert" }],
     });
   });
@@ -270,8 +270,8 @@ describe("buildTeachingConcepts (S-MOD-37, R-MOD-40)", () => {
 
   it("returns three empty lists when nothing is classified", () => {
     expect(buildTeachingConcepts({ blocks: [d1], triples: [], statements })).toEqual({
-      main: [],
-      anticipated: [],
+      teachingPromise: [],
+      otherCompetency: [],
       prereq: [],
     });
   });
@@ -282,12 +282,12 @@ describe("buildTeachingConcepts (S-MOD-37, R-MOD-40)", () => {
       triples: [
         { predicate: "hasPreReq", object: GRENZWERT },
         { predicate: "hasPreReq", object: STETIGKEIT },
-        { predicate: "hasAnticipatedConcept", object: FUNKTION },
+        { predicate: "otherCompetency", object: FUNKTION },
       ],
       statements,
     });
-    expect(concepts.main).toEqual([]);
-    expect(concepts.anticipated).toEqual([{ uri: FUNKTION, label: "Funktion" }]);
+    expect(concepts.teachingPromise).toEqual([]);
+    expect(concepts.otherCompetency).toEqual([{ uri: FUNKTION, label: "Funktion" }]);
     expect(concepts.prereq).toEqual([
       { uri: STETIGKEIT, label: "Stetigkeit" },
       { uri: GRENZWERT, label: "Grenzwert" },
@@ -299,10 +299,10 @@ describe("buildTeachingConcepts (S-MOD-37, R-MOD-40)", () => {
   it("falls back to the URI's symbol segment when no text names the symbol", () => {
     const concepts = buildTeachingConcepts({
       blocks: [],
-      triples: [{ predicate: "hasMainConcept", object: "http://mathhub.info?s=Ableitung" }],
+      triples: [{ predicate: "teachingPromise", object: "http://mathhub.info?s=Ableitung" }],
       statements: [para("nothing")],
     });
-    expect(concepts.main).toEqual([
+    expect(concepts.teachingPromise).toEqual([
       { uri: "http://mathhub.info?s=Ableitung", label: "Ableitung" },
     ]);
   });

@@ -40,15 +40,15 @@ describe("teaching graph persistence", () => {
 
     await edit({ status: "prereq" });
     await edit({ dimension: "create", selected: true });
-    await edit({ dimension: "create", dimensionStatus: "main" });
+    await edit({ dimension: "create", dimensionStatus: "teachingPromise" });
     const mixed = [
-      { subject, object: symbolUri, predicate: "hasMainConcept", dimensions: ["create"] },
+      { subject, object: symbolUri, predicate: "teachingPromise", dimensions: ["create"] },
       { subject, object: symbolUri, predicate: "hasPreReq", dimensions: ["remember"] },
     ];
     expect(await graph()).toEqual(mixed);
-    await expect(edit({ status: "anticipated" })).rejects.toThrow("Assign by dimension");
+    await expect(edit({ status: "otherCompetency" })).rejects.toThrow("Assign by dimension");
     await expect(edit({ dimension: "apply", selected: true })).rejects.toThrow("Assign by dimension");
-    await expect(edit({ dimension: "invalid", dimensionStatus: "main" })).rejects.toThrow("Invalid Bloom");
+    await expect(edit({ dimension: "invalid", dimensionStatus: "teachingPromise" })).rejects.toThrow("Invalid Bloom");
     await expect(edit({ dimension: "create", dimensionStatus: "invalid" })).rejects.toThrow("Invalid Bloom");
     expect(await graph()).toEqual(mixed);
     await edit({ dimension: "remember", dimensionStatus: "none" });
@@ -63,13 +63,13 @@ describe("teaching graph persistence", () => {
     const unrelated = [
       { subject, object: symbolUri, predicate: "unrelated" },
       ...buildTeachingGraph({
-        subject: `${subject}/other`, symbolUri, status: "main", dimensions: ["apply"],
+        subject: `${subject}/other`, symbolUri, status: "teachingPromise", dimensions: ["apply"],
         makeNode: () => "_:other",
       }),
     ];
     const { tx, rows } = fixture(unrelated);
     const input = { subject, symbolUri, userId: "curator" };
-    await updateModuleTeachingGraph(tx, { ...input, edit: { status: "main" } });
+    await updateModuleTeachingGraph(tx, { ...input, edit: { status: "teachingPromise" } });
     await updateModuleTeachingGraph(tx, { ...input, edit: { dimension: "create", selected: true } });
     await updateModuleTeachingGraph(tx, { ...input, edit: { status: "prereq" } });
 
@@ -84,7 +84,7 @@ describe("teaching graph persistence", () => {
 
     await updateModuleTeachingGraph(tx, { ...input, edit: { status: "none" } });
     expect(rows()).toEqual(unrelated);
-    await updateModuleTeachingGraph(tx, { ...input, edit: { status: "anticipated" } });
+    await updateModuleTeachingGraph(tx, { ...input, edit: { status: "otherCompetency" } });
     expect(projectTeachingGraph(await readModuleTeachingGraph(tx, [subject]))[0]?.dimensions).toEqual(["remember"]);
     await deleteModuleTeachingGraph(tx, subject);
     expect(rows()).toEqual(unrelated);

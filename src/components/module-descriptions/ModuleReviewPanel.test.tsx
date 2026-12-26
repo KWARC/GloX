@@ -104,8 +104,8 @@ function renderPanel() {
           definitionBlocks={[definitionBlock("Ring", ringUri)]}
           statements={[statement]}
           triples={[
-            { predicate: "hasMainConcept", object: ringUri, dimensions: ["remember"] },
-            { predicate: "hasAnticipatedConcept", object: mathHubUri, dimensions: ["understand"] },
+            { predicate: "teachingPromise", object: ringUri, dimensions: ["remember"] },
+            { predicate: "otherCompetency", object: mathHubUri, dimensions: ["understand"] },
             { predicate: "hasPreReq", object: otherModuleUri, dimensions: ["remember"] },
           ]}
         />
@@ -114,7 +114,7 @@ function renderPanel() {
   );
 }
 
-/** Anticipated and Prerequisites start collapsed; tests that read their rows open them first. */
+/** Other competencies and Prerequisites start collapsed; tests that read their rows open them first. */
 function groupHeader(heading: string) {
   return screen.getByRole("button", { name: new RegExp(`^${heading}, \\d+ concepts$`) });
 }
@@ -162,9 +162,9 @@ it("lists all four groups with counts, expanded and collapsed, and no definition
   renderPanel();
   expect(groupHeader("Unclassified").getAttribute("aria-expanded"))
     .toBe("true");
-  expect(groupHeader("Main concepts").getAttribute("aria-expanded"))
+  expect(groupHeader("Teaching promises").getAttribute("aria-expanded"))
     .toBe("true");
-  expect(groupHeader("Anticipated lecture contents")
+  expect(groupHeader("Other competencies")
     .getAttribute("aria-expanded")).toBe("false");
   expect(groupHeader("Prerequisites").getAttribute("aria-expanded"))
     .toBe("false");
@@ -174,25 +174,25 @@ it("lists all four groups with counts, expanded and collapsed, and no definition
 
 it("shows only the concept count on a group header", () => {
   renderPanel();
-  const main = groupHeader("Main concepts");
-  expect(main.textContent).toContain("Main concepts");
-  expect(main.textContent).toContain("1");
+  const promised = groupHeader("Teaching promises");
+  expect(promised.textContent).toContain("Teaching promises");
+  expect(promised.textContent).toContain("1");
   // The extracted/referenced breakdown was removed as clutter.
-  expect(main.textContent).not.toContain("extracted");
-  expect(main.textContent).not.toContain("referenced");
+  expect(promised.textContent).not.toContain("extracted");
+  expect(promised.textContent).not.toContain("referenced");
 });
 
 it("collapses a group and remembers the choice across mounts", () => {
   const view = renderPanel();
-  const main = groupHeader("Main concepts");
-  fireEvent.click(main);
-  expect(groupHeader("Main concepts").getAttribute("aria-expanded"))
+  const promised = groupHeader("Teaching promises");
+  fireEvent.click(promised);
+  expect(groupHeader("Teaching promises").getAttribute("aria-expanded"))
     .toBe("false");
-  expect(window.localStorage.getItem("glox:module-review-collapsed-groups")).toContain("main");
+  expect(window.localStorage.getItem("glox:module-review-collapsed-groups")).toContain("teachingPromise");
 
   view.unmount();
   renderPanel();
-  expect(groupHeader("Main concepts").getAttribute("aria-expanded"))
+  expect(groupHeader("Teaching promises").getAttribute("aria-expanded"))
     .toBe("false");
 });
 
@@ -204,7 +204,7 @@ it("expands concepts independently and mounts each open definition", async () =>
   expect(screen.getByRole("button", { name: "Ring — hide definition" })).toBeTruthy();
 
   // A second concept opens alongside the first: several rows may be open at once.
-  openGroup("Anticipated lecture contents");
+  openGroup("Other competencies");
   fireEvent.click(screen.getByRole("button", { name: /Gruppe — show definition/ }));
   await waitFor(() => expect(screen.getByTestId("mathhub-definition")).toBeTruthy());
   expect(screen.getAllByTestId("review-card-body")).toHaveLength(2);
@@ -218,7 +218,7 @@ it("expands concepts independently and mounts each open definition", async () =>
 
 it("labels each concept with where it comes from", async () => {
   renderPanel();
-  openGroup("Anticipated lecture contents");
+  openGroup("Other competencies");
   openGroup("Prerequisites");
   await waitFor(() => {
     const kinds = screen
@@ -233,12 +233,12 @@ it("labels each concept with where it comes from", async () => {
 
 it("filters concepts and hides the groups the search empties", () => {
   renderPanel();
-  openGroup("Anticipated lecture contents");
+  openGroup("Other competencies");
   openGroup("Prerequisites");
   fireEvent.change(screen.getByLabelText("Filter concepts"), { target: { value: "Gruppe" } });
   expect(screen.queryByRole("button", { name: "Ring — show definition" })).toBeNull();
   expect(screen.getByRole("button", { name: "Gruppe — show definition" })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: /^Main concepts, \d+ concepts$/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Teaching promises, \d+ concepts$/ })).toBeNull();
   expect(screen.queryByRole("button", { name: /^Prerequisites, \d+ concepts$/ })).toBeNull();
 });
 
@@ -295,7 +295,7 @@ it("collapses every group with one button, then expands them again", () => {
   // Unclassified and Main start open, so the control offers "collapse".
   const collapse = screen.getByRole("button", { name: "Collapse all groups" });
   fireEvent.click(collapse);
-  for (const heading of ["Unclassified", "Main concepts", "Anticipated lecture contents", "Prerequisites"]) {
+  for (const heading of ["Unclassified", "Teaching promises", "Other competencies", "Prerequisites"]) {
     expect(groupHeader(heading).getAttribute("aria-expanded")).toBe("false");
   }
   expect(screen.queryByRole("button", { name: "Ring — show definition" })).toBeNull();
@@ -303,14 +303,14 @@ it("collapses every group with one button, then expands them again", () => {
   // Everything is collapsed, so the same control now offers "expand".
   const expand = screen.getByRole("button", { name: "Expand all groups" });
   fireEvent.click(expand);
-  for (const heading of ["Unclassified", "Main concepts", "Anticipated lecture contents", "Prerequisites"]) {
+  for (const heading of ["Unclassified", "Teaching promises", "Other competencies", "Prerequisites"]) {
     expect(groupHeader(heading).getAttribute("aria-expanded")).toBe("true");
   }
 });
 
 it("offers collapse, not expand, when only some groups are open", () => {
   renderPanel();
-  // Main starts open, Anticipated and Prerequisites collapsed: a partial state.
+  // Teaching promises start open, Other competencies and Prerequisites collapsed: a partial state.
   openGroup("Prerequisites");
   expect(screen.getByRole("button", { name: "Collapse all groups" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Expand all groups" })).toBeNull();
@@ -318,7 +318,7 @@ it("offers collapse, not expand, when only some groups are open", () => {
 
 it("puts the definition navigator in the row header, not the body", async () => {
   renderPanel();
-  openGroup("Anticipated lecture contents");
+  openGroup("Other competencies");
   fireEvent.click(screen.getByRole("button", { name: /Gruppe — show definition/ }));
 
   const card = screen
@@ -350,7 +350,7 @@ it("puts the definition navigator in the row header, not the body", async () => 
 
 it("offers an add button on the three status groups but not Unclassified", () => {
   renderPanel();
-  for (const heading of ["Main concepts", "Anticipated lecture contents", "Prerequisites"]) {
+  for (const heading of ["Teaching promises", "Other competencies", "Prerequisites"]) {
     expect(screen.getByRole("button", { name: `Add a concept to ${heading}` })).toBeTruthy();
   }
   // Unclassified is a queue, not a chosen category.
@@ -359,15 +359,15 @@ it("offers an add button on the three status groups but not Unclassified", () =>
 
 it("opens the add dialog from a group without toggling the group", () => {
   renderPanel();
-  const header = groupHeader("Main concepts");
+  const header = groupHeader("Teaching promises");
   expect(header.getAttribute("aria-expanded")).toBe("true");
 
-  fireEvent.click(screen.getByRole("button", { name: "Add a concept to Main concepts" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add a concept to Teaching promises" }));
 
   expect(screen.getByRole("dialog")).toBeTruthy();
-  expect(screen.getByRole("button", { name: /^Add to Main concepts$/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /^Add to Teaching promises$/ })).toBeTruthy();
   // The plus must not collapse the group it sits in.
-  expect(groupHeader("Main concepts").getAttribute("aria-expanded")).toBe("true");
+  expect(groupHeader("Teaching promises").getAttribute("aria-expanded")).toBe("true");
 });
 
 it("toggles from anywhere on the row, not just the chevron", () => {
@@ -386,14 +386,14 @@ it("does not toggle the row when its own controls are clicked", () => {
   renderPanel();
   const card = screen.getByTestId("review-card");
   // The classification button opens the status dropdown, so the row must stay collapsed.
-  fireEvent.click(within(card).getByRole("button", { name: /Ring — Main concept/ }));
+  fireEvent.click(within(card).getByRole("button", { name: /Ring — Teaching promise/ }));
   expect(screen.getByRole("button", { name: "Ring — show definition" })).toBeTruthy();
   expect(screen.queryByTestId("review-card-body")).toBeNull();
 });
 
 it("marks a MathHub chip as an external link and leaves the row alone", async () => {
   renderPanel();
-  openGroup("Anticipated lecture contents");
+  openGroup("Other competencies");
   const link = await screen.findByRole("link", { name: /MathHub page for this concept/ });
   expect(link.getAttribute("target")).toBe("_blank");
   expect(link.getAttribute("rel")).toBe("noopener noreferrer");

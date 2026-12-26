@@ -27,7 +27,7 @@ function block(id: string, fileName = id, originalText = ""): Block {
 }
 
 function emptyPanel(): ReviewPanel<Block> {
-  return { unclassified: [], main: [], anticipated: [], prereq: [] };
+  return { unclassified: [], teachingPromise: [], otherCompetency: [], prereq: [] };
 }
 
 function referencedBlock(): {
@@ -190,37 +190,37 @@ describe("parseCollapsedGroups", () => {
   it("opens Unclassified and Main by default", () => {
     const collapsed = parseCollapsedGroups(null);
     expect(collapsed.has("unclassified")).toBe(false);
-    expect(collapsed.has("main")).toBe(false);
-    expect(collapsed.has("anticipated")).toBe(true);
+    expect(collapsed.has("teachingPromise")).toBe(false);
+    expect(collapsed.has("otherCompetency")).toBe(true);
     expect(collapsed.has("prereq")).toBe(true);
   });
 
   it("reads a stored preference and ignores unknown groups", () => {
-    expect([...parseCollapsedGroups('["main","nope"]')]).toEqual(["main"]);
+    expect([...parseCollapsedGroups('["teachingPromise","nope"]')]).toEqual(["teachingPromise"]);
   });
 
   it("falls back on malformed storage", () => {
-    expect([...parseCollapsedGroups("{")]).toEqual(["anticipated", "prereq"]);
+    expect([...parseCollapsedGroups("{")]).toEqual(["otherCompetency", "prereq"]);
   });
 });
 
 describe("toggleCollapsedGroup", () => {
   it("does not mutate the previous set", () => {
-    const before = new Set<ReviewGroupKey>(["main"]);
+    const before = new Set<ReviewGroupKey>(["teachingPromise"]);
     const after = toggleCollapsedGroup(before, "prereq");
-    expect([...before]).toEqual(["main"]);
+    expect([...before]).toEqual(["teachingPromise"]);
     expect(after.has("prereq")).toBe(true);
-    expect(toggleCollapsedGroup(after, "main").has("main")).toBe(false);
+    expect(toggleCollapsedGroup(after, "teachingPromise").has("teachingPromise")).toBe(false);
   });
 });
 
 describe("buildReviewPanelView", () => {
   it("emits a group header and its rows, collapsing bodies for closed groups", () => {
     const items = buildReviewPanelView({
-      panel: panelWith({ unclassified: 2, main: 1, anticipated: 3, prereq: 4 }),
+      panel: panelWith({ unclassified: 2, teachingPromise: 1, otherCompetency: 3, prereq: 4 }),
       query: "",
       searchText,
-      collapsed: new Set<ReviewGroupKey>(["anticipated", "prereq"]),
+      collapsed: new Set<ReviewGroupKey>(["otherCompetency", "prereq"]),
     });
     expect(items[0]).toMatchObject({ type: "group", group: "unclassified", open: true });
     expect(items.filter((item) => item.type === "entry" && item.group === "unclassified")).toHaveLength(2);
@@ -231,19 +231,19 @@ describe("buildReviewPanelView", () => {
 
   it("scopes each row's status to its group, leaving Unclassified unscoped", () => {
     const items = buildReviewPanelView({
-      panel: panelWith({ unclassified: 1, main: 1 }),
+      panel: panelWith({ unclassified: 1, teachingPromise: 1 }),
       query: "",
       searchText,
       collapsed: NO_COLLAPSE,
     });
     const entries = items.filter((item) => item.type === "entry");
     expect(entries[0]).toMatchObject({ group: "unclassified", status: undefined });
-    expect(entries[1]).toMatchObject({ group: "main", status: "main" });
+    expect(entries[1]).toMatchObject({ group: "teachingPromise", status: "teachingPromise" });
   });
 
   it("keeps one line per concept at thousands of entries", () => {
     const items = buildReviewPanelView({
-      panel: panelWith({ anticipated: 3000 }),
+      panel: panelWith({ otherCompetency: 3000 }),
       query: "",
       searchText,
       collapsed: NO_COLLAPSE,
@@ -253,8 +253,8 @@ describe("buildReviewPanelView", () => {
 
   it("filters by concept name and URI and hides emptied groups", () => {
     const items = buildReviewPanelView({
-      panel: panelWith({ anticipated: 3, prereq: 2 }),
-      query: "anticipated1",
+      panel: panelWith({ otherCompetency: 3, prereq: 2 }),
+      query: "otherCompetency1",
       searchText,
       collapsed: NO_COLLAPSE,
     });
@@ -268,7 +268,7 @@ describe("buildReviewPanelView", () => {
       panel: emptyPanel(),
       query: "",
       searchText,
-      collapsed: new Set<ReviewGroupKey>(["anticipated", "prereq"]),
+      collapsed: new Set<ReviewGroupKey>(["otherCompetency", "prereq"]),
     });
     expect(items[1]).toEqual({ type: "empty", group: "unclassified" });
   });
@@ -278,8 +278,8 @@ describe("buildReviewPanelView", () => {
 describe("collapse all / expand all", () => {
   it("offers collapse while any group is still open", () => {
     expect(nextCollapseAllAction(new Set())).toBe("collapse");
-    expect(nextCollapseAllAction(new Set<ReviewGroupKey>(["main"]))).toBe("collapse");
-    expect(nextCollapseAllAction(new Set<ReviewGroupKey>(["main", "anticipated"]))).toBe("collapse");
+    expect(nextCollapseAllAction(new Set<ReviewGroupKey>(["teachingPromise"]))).toBe("collapse");
+    expect(nextCollapseAllAction(new Set<ReviewGroupKey>(["teachingPromise", "otherCompetency"]))).toBe("collapse");
   });
 
   it("offers expand only once every group is collapsed", () => {
@@ -307,6 +307,6 @@ describe("entryKey", () => {
     const uri = "https://example.org/?m=m&s=A";
     expect(entryKey({ kind: "own", block: block("b1") })).toBe("own:b1");
     expect(entryKey({ kind: "referenced", uri, label: "A" })).toBe(`referenced:${uri}`);
-    expect(entryKey({ kind: "compact", uri, label: "A", status: "main" })).toBe(`compact:${uri}`);
+    expect(entryKey({ kind: "compact", uri, label: "A", status: "teachingPromise" })).toBe(`compact:${uri}`);
   });
 });

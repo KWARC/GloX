@@ -337,8 +337,9 @@ MUST NOT succeed for Extractor-role users.
 #### Domain vocabulary
 
 A **triple** is one row `(subject, predicate, object)`. A classification edge links the module's
-FloDown document URI to a concept–dimension pair via `hasMainConcept`, `hasAnticipatedConcept`,
-or `hasPreReq`. All classified pairs for one symbol in a module have the same predicate. The
+FloDown document URI to a concept–dimension pair via `teachingPromise`, `otherCompetency`,
+or `hasPreReq`. Every predicate runs module (subject) → competency pair node (object). All
+classified pairs for one symbol in a module have the same predicate. The
 symbol's **status** is that predicate, or *none* when there are no pairs. A **declared** symbol is one that a
 definition block of this module declares (`declaredSymbolsInfo`, falling back to its definiendum
 URIs). A **referenced** symbol has a triple but is declared by no definition block of this module.
@@ -375,7 +376,7 @@ and either `status`, a dimension toggle (`dimension`, `selected`), or a per-dime
 (`dimension`, `dimensionStatus`). It
 MUST call `requireCuratorOrAdmin` first, MUST take `updatedById` from the session (never the
 request), and MUST NOT call or reuse the shared FloDown mutation serverFns (BUG-002). It MUST
-reject: an unknown `status` or `dimensionStatus` (allowed: `main`, `anticipated`, `prereq`, `none`);
+reject: an unknown `status` or `dimensionStatus` (allowed: `teachingPromise`, `otherCompetency`, `prereq`, `none`);
 an empty `symbolUri`; an unknown `moduleDescriptionId`; a module description with
 `duplicateOfModuleId` set; and, for a status other than `none`, a `symbolUri` that is not an
 absolute http(s) URI with an `s` parameter (`assertSymbolUri`). The symbol need not occur in the
@@ -407,16 +408,16 @@ building; `statementSymbols(statement)` (unique symref and definiendum URIs, wit
 seen as label); `blockSymbols(block)` (declared symbols first, flagged `declaredHere`, then the
 statement's other symbols); `statusBySymbol(triples)` (the single category, or `mixed`);
 `categoriesBySymbol(triples)` (every category with its dimensions); `buildReviewPanel({ blocks,
-triples, statements })` returning always-present groups `unclassified`, `main`, `anticipated`,
+triples, statements })` returning always-present groups `unclassified`, `teachingPromise`, `otherCompetency`,
 `prereq` (definition cards and referenced entries; a block sits in the group of the first of its
 declared symbols that has a status, else in `unclassified`; a triple whose object no block declares
 is a referenced entry); and `buildTeachingConcepts({ blocks, statements, triples })` returning
-`{ main, anticipated, prereq }` lists of `{ uri, label }` (declared-by-block first in block order,
+`{ teachingPromise, otherCompetency, prereq }` lists of `{ uri, label }` (declared-by-block first in block order,
 then referenced sorted by label then URI; labels: declared symbol name, else symref text, else the
 URI's symbol segment, else the URI). `buildReviewPanel` also lists, as referenced entries in `unclassified` (after the blocks, sorted by
 label), the symbols the module uses (`moduleSymbolUris`) that have no status and that no block
 declares. A symbol whose dimensions span categories MUST appear in each assigned group; its full
-block or referenced card appears once, in the first assigned group of Main, Anticipated,
+block or referenced card appears once, in the first assigned group of Teaching promise, Other competency,
 Prerequisite, and other assigned groups receive a `compact` entry with that group's category. A
 function MUST NOT classify a block, and MUST NOT list in `buildTeachingConcepts` a symbol that has
 no status.
@@ -447,7 +448,7 @@ before this feature (flat definitions list; no widgets; no classification UI). I
   `ModuleStatementsSection` uses it (via `reviewTriples`) to render, under Title, Inhalt, and
   Lernziele, one **symbol widget** per symbol of that statement (`statementSymbols`).
 - The right panel is `ModuleReviewPanel` (replacing `ModuleDefinitionsSection`, which is unchanged):
-  `buildReviewPanel` as four headed groups (⭐ Main concepts, 🎯 Anticipated lecture contents,
+  `buildReviewPanel` as four headed groups (⭐ Teaching promises, 🎯 Other competencies,
   🪜 Prerequisites, ◯ Unclassified; emojis from `STATUS_EMOJI`), always shown, with counts and an
   empty-state line. The Unclassified group lists the unclassified definition cards followed by the unclassified
   symbols as referenced-style cards (same card, widget and MathHub definition as other referenced concepts). Definition cards are read-only (FTML preview plus widgets from `blockSymbols`,
@@ -483,7 +484,7 @@ before this feature (flat definitions list; no widgets; no classification UI). I
   unclassified queue, not a chosen category.
 - **An expanded concept lists the modules that classify it** (`ConceptModuleWidgets`). One button per
   classifying module shows that module's status icon (🔀 when the module assigns more than one
-  category — a legitimate state, e.g. Prerequisite for `understand` and Anticipated for `create`),
+  category — a legitimate state, e.g. Prerequisite for `understand` and Other competency for `create`),
   the last 16 characters of the module title, and that module's own Bloom dimensions; hovering MUST
   show `Title (moduleId)`, and clicking MUST open that module's `/module-description/<id>` in a new
   tab. Only modules with teaching triples for the concept appear — a module that merely declares it

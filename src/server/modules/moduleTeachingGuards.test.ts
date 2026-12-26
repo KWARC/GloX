@@ -8,7 +8,7 @@ import {
 
 describe("parseSetSymbolStatusInput (S-MOD-35)", () => {
   it("accepts the four statuses and trims the symbol URI", () => {
-    for (const status of ["main", "anticipated", "prereq", "none"] as const) {
+    for (const status of ["teachingPromise", "otherCompetency", "prereq", "none"] as const) {
       expect(
         parseSetSymbolStatusInput({ status, symbolUri: "  http://x?s=A  " }),
       ).toEqual({ status, symbolUri: "http://x?s=A" });
@@ -17,7 +17,7 @@ describe("parseSetSymbolStatusInput (S-MOD-35)", () => {
 
   it("rejects an unknown status", () => {
     expect(() =>
-      parseSetSymbolStatusInput({ status: "hasMainConcept", symbolUri: "http://x" }),
+      parseSetSymbolStatusInput({ status: "main", symbolUri: "http://x" }),
     ).toThrow(/status/i);
     expect(() =>
       parseSetSymbolStatusInput({ status: "TeachingPromise", symbolUri: "http://x" }),
@@ -25,7 +25,7 @@ describe("parseSetSymbolStatusInput (S-MOD-35)", () => {
   });
 
   it("rejects an empty or blank symbol URI", () => {
-    expect(() => parseSetSymbolStatusInput({ status: "main", symbolUri: "" })).toThrow(
+    expect(() => parseSetSymbolStatusInput({ status: "teachingPromise", symbolUri: "" })).toThrow(
       /symbol/i,
     );
     expect(() => parseSetSymbolStatusInput({ status: "none", symbolUri: "   " })).toThrow(
@@ -36,8 +36,8 @@ describe("parseSetSymbolStatusInput (S-MOD-35)", () => {
 
 describe("predicateForStatus", () => {
   it("maps statuses to predicates and none to null", () => {
-    expect(predicateForStatus("main")).toBe("hasMainConcept");
-    expect(predicateForStatus("anticipated")).toBe("hasAnticipatedConcept");
+    expect(predicateForStatus("teachingPromise")).toBe("teachingPromise");
+    expect(predicateForStatus("otherCompetency")).toBe("otherCompetency");
     expect(predicateForStatus("prereq")).toBe("hasPreReq");
     expect(predicateForStatus("none")).toBeNull();
   });
@@ -61,13 +61,13 @@ describe("assertSymbolUri (S-MOD-35)", () => {
   const symbol = "http://mathhub.info?a=smglom/calculus&p=mod&m=derivative&s=derivative";
 
   it("allows any well-formed symbol URI, also one that does not occur in the module", () => {
-    expect(() => assertSymbolUri({ status: "main", symbolUri: symbol })).not.toThrow();
+    expect(() => assertSymbolUri({ status: "teachingPromise", symbolUri: symbol })).not.toThrow();
     expect(() => assertSymbolUri({ status: "prereq", symbolUri: "http://x?s=Z" })).not.toThrow();
   });
 
   it("MUST NOT accept something that is not an http(s) symbol URI", () => {
     for (const symbolUri of ["Grenzwert", "javascript:alert(1)", "http://x?a=b", "ftp://x?s=A"]) {
-      expect(() => assertSymbolUri({ status: "main", symbolUri })).toThrow(/symbol/i);
+      expect(() => assertSymbolUri({ status: "teachingPromise", symbolUri })).toThrow(/symbol/i);
     }
   });
 

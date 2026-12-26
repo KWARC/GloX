@@ -30,7 +30,7 @@ function block(id: string): ModuleDefinitionBlock {
 
 const DEFINITIONS = [block("vorgestellt"), block("recognize")];
 const TRIPLES: TripleLike[] = DEFINITIONS.map((item, index) => ({
-  predicate: index === 0 ? "hasAnticipatedConcept" : "hasMainConcept",
+  predicate: index === 0 ? "otherCompetency" : "teachingPromise",
   object: item.declaredSymbols[0],
   dimensions: ["remember" as const],
 }));
